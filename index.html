@@ -602,7 +602,13 @@ body.full:not(:has(#reader[hidden])) #eyeFloat{display:grid}
 body.full:not(:has(#reader[hidden])) #reciteFloat{display:grid}
 #reciteFloat[data-state=on]{background:var(--pmark);color:var(--pbg);border-color:var(--pmark);animation:micPulse 1.8s ease-out infinite}
 #micHeard{right:calc(max(10px,env(safe-area-inset-right,0px)) + 84px)!important}
-.rhl{background:color-mix(in srgb,var(--pmark) 14%,transparent);transition:background .3s}
+/* the ayah you are reciting: its own text colour (and a soft wash behind it), different from the rest of the page */
+body[data-rt=paper]{--rcol:#0A6B8C}
+body[data-rt=white]{--rcol:#0B6FA8}
+body[data-rt=night]{--rcol:#7FD1F0}
+.rhl{background:color-mix(in srgb,var(--rcol,#0A6B8C) 10%,transparent);color:var(--rcol,#0A6B8C)!important;transition:background .3s,color .3s}
+.rhl .qe,.qpage .qw.qe.rhl,.rhl.mark{color:var(--rcol,#0A6B8C)!important}
+#reader .ayah.rhl .ar,#reader .ayah.rhl .tr{color:var(--rcol,#0A6B8C)!important}
 .qpage .qw.rhl{border-radius:0}
 .installwrap{margin-left:auto;margin-right:8px;display:inline-flex;align-items:center;gap:2px}
 .installwrap .installbtn{margin:0}
