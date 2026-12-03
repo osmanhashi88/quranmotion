@@ -657,6 +657,7 @@ body.immersive:not(.full) #micHeard{bottom:calc(8px + env(safe-area-inset-bottom
 #reader .ayah.rhl{border-radius:10px}
 body:not(.full) #reader main{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 @media (orientation:portrait){ body.full:not(:has(#reader[hidden])) #reader{min-height:0!important} }
+.qpage .qw.rword{text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.32em;text-decoration-color:var(--rcol,#0A6B8C)}
 </style>
 <!-- Visitor counts by GoatCounter: no cookies, no personal data. Dashboard: https://quranmotion.goatcounter.com -->
 <script data-goatcounter="https://quranmotion.goatcounter.com/count" data-goatcounter-settings='{"allow_local": false}' async src="https://gc.zgo.at/count.js"></script>
@@ -2608,7 +2609,17 @@ function wordLike(a, b){
   const sa = arStem(a), sb = arStem(b);
   if(sa.length >= 2 && sa === sb) return true;
   const L = Math.max(a.length, b.length); if(L < 3) return false;
-  return lev(a, b) <= (L <= 4 ? 1 : L <= 7 ? 2 : 3) || (sa.length >= 3 && sb.length >= 3 && lev(sa, sb) <= (Math.max(sa.length, sb.length) <= 5 ? 1 : 2));
+  if(lev(a, b) <= (L <= 4 ? 1 : L <= 7 ? 2 : 3) || (sa.length >= 3 && sb.length >= 3 && lev(sa, sb) <= (Math.max(sa.length, sb.length) <= 5 ? 1 : 2))) return true;
+  // the end of the word cut off ("يؤمنو" for "يؤمنون")
+  return a.length >= 4 && b.length > a.length && b.startsWith(a) && b.length - a.length <= 2;
+}
+// does the heard word w match the page at j? also when the phone joined two page words into one, or split one in two
+function matchAt(w, j, next){
+  if(j >= rWords.length) return 0;
+  if(wordLike(w, rWords[j].n)) return 1;
+  if(j + 1 < rWords.length && w.length >= 5 && wordLike(w, rWords[j].n + rWords[j+1].n)) return 2;
+  if(next && next.length >= 2 && wordLike(w + next, rWords[j].n)) return -1;
+  return 0;
 }
 // the words on the page in reading order, each tagged with its ayah (from whichever script is showing)
 function reciteWords(p){
@@ -2631,7 +2642,7 @@ function reciteWords(p){
     let words;
     if(v.bas) words = BASMALA_TEXT.split(" ");
     else { const [s,a] = v.k.split(":").map(Number); const all = QD.q[s-1][a-1][0].split(" "); const st = Math.min(v.start, all.length-1); words = all.slice(st, st + v.n); if(vi === verses.length-1 && st + v.n >= all.length - 1) words = all.slice(st); }
-    words.forEach((w,wi)=> out.push({k: v.bas ? null : v.k, n: arNorm(w), lastOnPage: vi === verses.length-1 && wi === words.length-1}));
+    words.forEach((w,wi)=> out.push({k: v.bas ? null : v.k, wi, n: arNorm(w), lastOnPage: vi === verses.length-1 && wi === words.length-1}));
   });
   return out.filter(w=>w.n);
 }
@@ -2650,10 +2661,10 @@ function reciteHighlight(k){
     if(se.scrollHeight > innerHeight + 4) window.scrollTo({top: Math.max(0, window.scrollY + top - innerHeight * 0.22), behavior: "smooth"});
   }
 }
-function recitePrepare(){ rWords = reciteWords(page); rPage = page; rPos = 0; rMiss = 0; rCur = ""; rTracking = false; rBuf = []; clearTimeout(rTurnT); }
+function recitePrepare(){ rWords = reciteWords(page); rPage = page; rPos = 0; rMiss = 0; rCur = ""; rTracking = false; rBuf = []; rPend = null; clearTimeout(rTurnT); }
 // follow the reader. Until we know where you are, look for the last few words you said anywhere on the page;
 // once found, follow word by word just ahead; if we lose you, search the whole page (and the next page) again.
-let rBuf = [], rTracking = false;
+let rBuf = [], rTracking = false, rPend = null;
 function findRun(list, tail, need){
   // where in `list` do the words in `tail` appear, in order, close together? returns the index after the last matched word
   let best = -1, bestScore = need - 1;
@@ -2668,6 +2679,9 @@ function findRun(list, tail, need){
 function reciteAt(idx){
   rPos = idx; rMiss = 0; rTracking = true;
   const cur = rWords[idx-1]; if(cur && cur.k) reciteHighlight(cur.k);
+  // underline the word you are on (bold Madinah script: one glyph per word)
+  document.querySelectorAll("#pageBox .rword").forEach(e=>e.classList.remove("rword"));
+  if(cur && cur.k && cur.wi != null){ const ws = [...document.querySelectorAll(`#pageBox .qw[data-a="${cur.k}"]:not(.qe)`)]; const el = ws[cur.wi]; if(el) el.classList.add("rword"); }
   if(cur && (cur.lastOnPage || idx - 1 >= rWords.length - 3) && page < 604){
     clearTimeout(rTurnT);
     rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page){ turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); rTracking = true; }, 80)); } }, 900);
@@ -2675,7 +2689,9 @@ function reciteAt(idx){
 }
 function reciteHear(words){
   if(page !== rPage || !rWords.length) recitePrepare();
+  let skipNext = false;
   for(const raw of words){
+    if(skipNext){ skipNext = false; continue; }
     const w = arNorm(raw);
     // the opening letters (Alif Lam Meem, Ya Seen...) are heard as letter names: match them to a short first ayah close by
     if(/^(الف|لام|ميم|را|راء|صاد|كاف|ها|هاء|يا|ياء|عين|طا|طاء|سين|حا|حاء|قاف|نون)$/.test(w)){
@@ -2684,15 +2700,36 @@ function reciteHear(words){
     }
     if(w.length < 2) continue;
     rBuf.push(w); if(rBuf.length > 8) rBuf.shift();
+    if(rTracking && rPend){
+      // waiting to confirm a far jump: does this word follow it?
+      const base = rPend.at; let ok = -1;
+      for(let j = base; j < Math.min(rWords.length, base + 3); j++) if(matchAt(w, j, "")){ ok = j; break; }
+      rPend = null;
+      if(ok >= 0){ reciteAt(ok + 1); continue; }
+    }
     if(rTracking){
-      let hit = -1;
-      for(let j = Math.max(0, rPos - 2); j < Math.min(rWords.length, rPos + 10); j++) if(wordLike(w, rWords[j].n)){ hit = j; break; }
-      if(hit >= 0){ reciteAt(hit + 1); continue; }
-      if(++rMiss >= 4) rTracking = false;           // lost you: search again below
+      let hit = -1, span = 1;
+      const wi = words.indexOf(raw), nxtRaw = wi >= 0 && wi + 1 < words.length ? arNorm(words[wi+1]) : "";
+      // look just ahead first (nearest match wins), a little further if needed
+      for(let j = Math.max(0, rPos - 2); j < Math.min(rWords.length, rPos + 12); j++){ const m = matchAt(w, j, nxtRaw); if(m){ hit = j; span = m; break; } }
+      if(hit >= 0){
+        if(span === -1){ skipNext = true; span = 1; }   // one page word heard as two: the next heard word is already used
+        // a jump of more than a few words must be confirmed by the next word heard (common words appear all over a page)
+        if(hit - rPos > 3){ rPend = {at: hit + span}; continue; }
+        rPend = null; reciteAt(hit + span); continue;
+      }
+      if(rPend){ // the word after a far jump: accept the jump only if this word follows it
+        const base = rPend.at; rPend = null; let ok = -1;
+        for(let j = base; j < Math.min(rWords.length, base + 3); j++) if(matchAt(w, j, "")){ ok = j; break; }
+        if(ok >= 0){ reciteAt(ok + 1); continue; }
+      }
+      if(++rMiss >= 6) rTracking = false;           // lost you: search again below
       else continue;
     }
     // not tracking: find the last few words anywhere on this page (2 of the last 3 to start, 3 of 4 once lost)
     const tail = rBuf.slice(rCur ? -4 : -3), need = rCur ? 3 : 2;
+    // a single long word that appears only once on the page is enough to start
+    if(!rCur && w.length >= 5){ const hits = []; rWords.forEach((x,j)=>{ if(x.n.length >= 5 && wordLike(w, x.n)) hits.push(j); }); if(hits.length === 1){ reciteAt(hits[0] + 1); continue; } }
     if(tail.length < need) continue;
     const at = findRun(rWords, tail, need);
     if(at > 0){ reciteAt(at); continue; }
@@ -2730,7 +2767,9 @@ function startRecite(silent){
       const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
       const done = Math.min(rDone.get(key) || 0, words.length);
       // the newest words; the very last one may still change while you speak, so wait for it unless the sentence is finished
-      const upto = e.results[i].isFinal ? words.length : Math.max(done, words.length - 1);
+      let upto = e.results[i].isFinal ? words.length : Math.max(done, words.length - 1);
+      // the newest word may still change, but if it is exactly the next word on the page, move now
+      if(!e.results[i].isFinal && upto < words.length && rTracking){ const lw = arNorm(words[words.length-1]); if(lw.length >= 3 && [rPos, rPos+1].some(j=>j < rWords.length && lw === rWords[j].n)) upto = words.length; }
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
       if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
@@ -2742,7 +2781,7 @@ function startRecite(silent){
     else if(e.error === "audio-capture") reciteStatus("Microphone busy · close other apps using it");
     else if(e.error === "no-speech" && !rHeardAt) reciteStatus("No speech heard · read a little louder or closer");
   };
-  r.onend = ()=>{ if(rrec === r) rrec = null; if(reciteOn && isReading()){ clearTimeout(rRestartT); rRestartT = setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 250); } };
+  r.onend = ()=>{ if(rrec === r) rrec = null; if(reciteOn && isReading()){ clearTimeout(rRestartT); rRestartT = setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 90); } };
   try{ r.start(); }catch{}
   if(!silent) toast("Start reciting · the ayah you read lights up");
 }
@@ -2759,7 +2798,7 @@ function reciteLangCheck(){
 function stopRecite(quiet){
   reciteOn = false; clearTimeout(rTurnT); clearTimeout(rRestartT); clearInterval(rLangT);
   const r = rrec; rrec = null; if(r){ r.onend = null; try{ r.abort(); }catch{} }
-  rCur = ""; document.querySelectorAll("#pageBox .rhl").forEach(e=>e.classList.remove("rhl"));
+  rCur = ""; document.querySelectorAll("#pageBox .rhl,#pageBox .rword").forEach(e=>e.classList.remove("rhl","rword"));
   syncRecite(); if(!quiet) toast("Recite off");
   if(voiceOn && isReading()) startVoice(false);
 }
