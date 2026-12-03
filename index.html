@@ -2712,6 +2712,14 @@ function reciteHear(words){
       const wi = words.indexOf(raw), nxtRaw = wi >= 0 && wi + 1 < words.length ? arNorm(words[wi+1]) : "";
       // look just ahead first (nearest match wins), a little further if needed
       for(let j = Math.max(0, rPos - 2); j < Math.min(rWords.length, rPos + 12); j++){ const m = matchAt(w, j, nxtRaw); if(m){ hit = j; span = m; break; } }
+      // the word is not simply the next one: have you started somewhere else? (three words in a row here, four for another page)
+      if(hit < 0 || hit - rPos > 3){
+        const f = globalFind(rBuf.slice(-6), true);
+        if(f && (f.page === page ? true : f.run >= 4 && f.letters >= 14)){
+          const at = f.page === page ? rWords.findIndex(x=>x.k===f.k && x.wi===f.wi) : -1;
+          if(f.page !== page || (at >= 0 && Math.abs(at - rPos) > 3)){ rPend = null; if(reciteJump(f)){ if(f.page !== page) return; continue; } }
+        }
+      }
       if(hit >= 0){
         if(span === -1){ skipNext = true; span = 1; }   // one page word heard as two: the next heard word is already used
         // a jump of more than a few words must be confirmed by the next word heard (common words appear all over a page)
@@ -2723,6 +2731,8 @@ function reciteHear(words){
         for(let j = base; j < Math.min(rWords.length, base + 3); j++) if(matchAt(w, j, "")){ ok = j; break; }
         if(ok >= 0){ reciteAt(ok + 1); continue; }
       }
+      // not where we were: have you started a different ayah? check the whole Quran with the last few words
+      { const g = globalFind(rBuf.slice(-6)); if(g && g.page === page){ const at = rWords.findIndex(x=>x.k===g.k && x.wi===g.wi); if(at >= 0 && Math.abs(at - rPos) > 3){ rBuf = []; reciteAt(at + 1); continue; } } }
       if(++rMiss >= 6) rTracking = false;           // lost you: search again below
       else continue;
     }
@@ -2730,6 +2740,7 @@ function reciteHear(words){
     const tail = rBuf.slice(rCur ? -4 : -3), need = rCur ? 3 : 2;
     // a single long word that appears only once on the page is enough to start
     if(!rCur && w.length >= 5){ const hits = []; rWords.forEach((x,j)=>{ if(x.n.length >= 5 && wordLike(w, x.n)) hits.push(j); }); if(hits.length === 1){ reciteAt(hits[0] + 1); continue; } }
+    { const f = globalFind(rBuf.slice(-6)); if(f && (f.page === page || (f.run >= 3 && f.letters >= 12))){ if(reciteJump(f)){ if(f.page !== page) return; continue; } } }
     if(tail.length < need) continue;
     const at = findRun(rWords, tail, need);
     if(at > 0){ reciteAt(at); continue; }
@@ -2739,6 +2750,80 @@ function reciteHear(words){
       if(q > 0){ rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); reciteAt(Math.min(q, rWords.length)); }, 80)); return; }
     }
   }
+}
+// ---- jump anywhere: an index of every pair of words in the Quran, so a different ayah is found after two or three words ----
+let GQ = null;
+const skel = w => w.replace(/ا/g,"").replace(/^(و|ف)(?=ل)/,"");      // a looser spelling, so Uthmani and everyday spellings meet
+function buildGlobal(){
+  if(GQ) return GQ;
+  const K = [], W = [], N = [], pairs = new Map(), verseStart = new Map();
+  for(let s = 1; s <= 114; s++){
+    const sur = QD.q[s-1];
+    for(let a = 1; a <= sur.length; a++){
+      verseStart.set(s+":"+a, N.length);
+      sur[a-1][0].split(" ").forEach((w,wi)=>{ const n = arNorm(w); if(!n) return; K.push(s+":"+a); W.push(wi); N.push(n); });
+    }
+  }
+  for(let i = 0; i + 1 < N.length; i++){
+    const key = skel(N[i]) + "|" + skel(N[i+1]);
+    let l = pairs.get(key); if(!l){ l = []; pairs.set(key, l); } if(l.length < 40) l.push(i);
+  }
+  // which page each part of each ayah is on (bold Madinah edition)
+  const where = new Map();
+  QCF.p.forEach((lines, pi)=>lines.forEach(ln=>{
+    if(!Array.isArray(ln)) return;
+    const [vk, pos, chars, ends] = ln; let [s,a] = vk.split(":").map(Number), w = pos - 1, first = true;
+    [...chars].forEach((ch,j)=>{
+      if(ends.includes(j)){ a++; w = 0; first = true; return; }
+      const k = s+":"+a; if(first){ let l = where.get(k); if(!l){ l = []; where.set(k, l); } if(!l.length || l[l.length-1][0] !== pi+1) l.push([pi+1, w]); first = false; }
+      w++;
+    });
+  }));
+  GQ = {K, W, N, pairs, where};
+  return GQ;
+}
+function pageOfWord(k, wi){
+  const l = buildGlobal().where.get(k); if(!l) return null;
+  let p = l[0][0]; for(const [pg, w0] of l) if(wi >= w0) p = pg;
+  return p;
+}
+// the last two (or three) words heard: where in the whole Quran do they occur together?
+function globalFind(tail, strict){
+  const G = buildGlobal();
+  const t = tail.filter(x=>x && x.length >= 2);
+  if(t.length < (strict ? 3 : 2)) return null;
+  const a = t[t.length-2], b = t[t.length-1];
+  if(a.length + b.length < (strict ? 7 : 6)) return null;            // two tiny words are too common to tell
+  let cands = (G.pairs.get(skel(a) + "|" + skel(b)) || []).filter(i=>wordLike(a, G.N[i]) && wordLike(b, G.N[i+1]));
+  if(!cands.length) return null;
+  // how far back do the words you said keep matching each place? the longest run wins
+  const runOf = i => { let L = 2, letters = a.length + b.length; for(let q = t.length - 3, g = i - 1; q >= 0 && g >= 0 && wordLike(t[q], G.N[g]); q--, g--){ L++; letters += t[q].length; } return [L, letters]; };
+  const scored = cands.map(i=>[i, ...runOf(i)]), best = Math.max(...scored.map(x=>x[1]));
+  if(strict && best < 3) return null;
+  let top = scored.filter(x=>x[1] === best);
+  if(strict && top[0][2] < 10) return null;
+  const pg = x => pageOfWord(G.K[x[0]+1], G.W[x[0]+1]);
+  if(top.length > 1){                                                  // the same words in several places: the one on this page, else the only one close by
+    const here = top.filter(x=>pg(x) === page);
+    if(here.length === 1) top = here;
+    else if(best >= 3 && !here.length){ const near = top.filter(x=>Math.abs(pg(x) - page) <= 2); if(near.length === 1) top = near; else return null; }
+    else return null;
+  }
+  const i = top[0][0] + 1;                                             // the word just heard
+  return {k: G.K[i], wi: G.W[i], page: pageOfWord(G.K[i], G.W[i]), run: best, letters: top[0][2]};
+}
+// move to a place found anywhere: on this page straight away, on another page by opening it
+let rJumping = false;
+function reciteJump(f){
+  if(!f || !f.page) return false;
+  const local = () => { const j = rWords.findIndex(x=>x.k === f.k && x.wi === f.wi); if(j >= 0){ rBuf = []; reciteAt(j + 1); return true; } return false; };
+  if(f.page === page) return local();
+  if(rJumping) return true;
+  rJumping = true; clearTimeout(rTurnT);
+  openReader(f.page);
+  const wait = (n)=>{ if(page === f.page && document.querySelector("#pageBox .mpage") && !turning){ recitePrepare(); window.scrollTo(0,0); local(); rJumping = false; } else if(n > 0) setTimeout(()=>wait(n-1), 120); else rJumping = false; };
+  setTimeout(()=>wait(40), 150);
+  return true;
 }
 // the next page's words straight from the data (it is not on screen yet)
 function reciteWordsFromData(p){
@@ -2758,6 +2843,7 @@ function startRecite(silent){
   if(voiceOn && rrec === null && !silent){ pauseVoice(); reciteOn = true; syncRecite(); recitePrepare(); reciteStatus("Starting…"); setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 450); return; }   // let the microphone free up first
   if(voiceOn) pauseVoice();
   reciteOn = true; syncRecite(); if(!silent) recitePrepare();
+  if(!GQ) setTimeout(buildGlobal, 30);
   if(!silent){ rHeardAt = 0; rStartedAt = performance.now(); clearInterval(rLangT); rLangT = setInterval(reciteLangCheck, 5000); }
   const r = new SpeechRec(); rrec = r; const sid = ++rSession;
   r.lang = AR_LANGS[rLangIdx]; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
@@ -2767,9 +2853,8 @@ function startRecite(silent){
       const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
       const done = Math.min(rDone.get(key) || 0, words.length);
       // the newest words; the very last one may still change while you speak, so wait for it unless the sentence is finished
-      let upto = e.results[i].isFinal ? words.length : Math.max(done, words.length - 1);
-      // the newest word may still change, but if it is exactly the next word on the page, move now
-      if(!e.results[i].isFinal && upto < words.length && rTracking){ const lw = arNorm(words[words.length-1]); if(lw.length >= 3 && [rPos, rPos+1].some(j=>j < rWords.length && lw === rWords[j].n)) upto = words.length; }
+      // act on every word the moment it is heard (live), even before the phone has finished the sentence
+      const upto = words.length;
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
       if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
