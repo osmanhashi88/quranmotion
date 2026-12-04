@@ -617,7 +617,7 @@ body.full:not(:has(#reader[hidden])) #reciteFloat{display:grid}
 body[data-rt=paper]{--rcol:#0A6B8C}
 body[data-rt=white]{--rcol:#0B6FA8}
 body[data-rt=night]{--rcol:#7FD1F0}
-.rhl{background:color-mix(in srgb,var(--rcol,#0A6B8C) 10%,transparent);color:var(--rcol,#0A6B8C)!important;transition:background .3s,color .3s}
+.rhl{background:color-mix(in srgb,var(--rcol,#0A6B8C) 10%,transparent);color:var(--rcol,#0A6B8C)!important}
 .rhl .qe,.qpage .qw.qe.rhl,.rhl.mark{color:var(--rcol,#0A6B8C)!important}
 #reader .ayah.rhl .ar,#reader .ayah.rhl .tr{color:var(--rcol,#0A6B8C)!important}
 .qpage .qw.rhl{border-radius:0}
@@ -2748,6 +2748,15 @@ function reciteAt(idx){
   // so reading the last ayah and then a different ayah on this page keeps this page)
   rAtEnd = !!(cur && (cur.lastOnPage || idx - 1 >= rWords.length - 3) && page < 604);
   if(rAtEnd && !rNextWords.length) rNextWords = reciteWordsFromData(page + 1).filter(x=>x.n).slice(0, 4);
+  // finished an ayah: light up the next one straight away, ready for you
+  const nx = rWords[idx];
+  if(cur && cur.k && nx && nx.k && nx.k !== cur.k) reciteHighlight(nx.k);
+  // finished the last ayah on the page: turn the page after a short breath, unless you carry on reciting something on this page
+  clearTimeout(rTurnT);
+  if(cur && cur.lastOnPage && page < 604){
+    const at = performance.now();
+    rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50){ rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80)); } }, 1200);
+  }
 }
 function reciteHear(words){
   if(page !== rPage || !rWords.length) recitePrepare();
