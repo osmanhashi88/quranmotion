@@ -2929,7 +2929,7 @@ function reciteWordsFromData(p){
   return out.filter(x=>x.n);
 }
 // which Arabic the phone listens for: if nothing is understood for a while, try the next one
-const AR_LANGS = ["ar-SA","ar-AE","ar-EG","ar"]; let rLangIdx = Math.max(0, AR_LANGS.indexOf(store.get("reciteLang","ar-SA"))), rHeardAt = 0, rStartedAt = 0, rLangT = 0;
+const AR_LANGS = ["ar-SA","ar-EG","ar-AE"]; let rLangIdx = Math.max(0, AR_LANGS.indexOf(store.get("reciteLang","ar-SA"))), rHeardAt = 0, rStartedAt = 0, rLangT = 0;
 function reciteStatus(t){ const h = $("micHeard"); if(!h) return; h.textContent = t; h.classList.add("show"); clearTimeout(heardT); heardT = setTimeout(()=>h.classList.remove("show"), 4000); }
 // ---- commands while reciting: only one microphone can listen at a time, so while recite is on
 // it also understands spoken commands (in Arabic, or English words the phone writes out): "surah 6", "سورة يس", "صفحة 50", "الجزء الثلاثين", "next", "الصفحة التالية" ----
@@ -2999,11 +2999,11 @@ function startRecite(silent){
   reciteOn = true; syncRecite(); if(!silent) recitePrepare();
   if(voiceOn) syncMic("on");          // voice commands keep working: recite hears them
   if(!GQ) setTimeout(buildGlobal, 30);
-  if(!silent){ rHeardAt = 0; rStartedAt = performance.now(); clearInterval(rLangT); rLangT = setInterval(reciteLangCheck, 5000); }
+  if(!silent){ rLangIdx = 0; rHeardAt = 0; rStartedAt = performance.now(); clearInterval(rLangT); rLangT = setInterval(reciteLangCheck, 5000); }
   const r = new SpeechRec(); rrec = r; const sid = ++rSession;
   r.lang = AR_LANGS[rLangIdx]; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-  r.onstart = ()=>{ if(!rHeardAt) reciteStatus("Listening in Arabic… start reading"); };
-  r.onresult = e=>{
+  r.onstart = ()=>{ if(!rHeardAt && performance.now() - rStartedAt < 3000) reciteStatus("Listening in Arabic… start reading"); };
+  r.onresult = e=>{ try{
     for(let i = e.resultIndex; i < e.results.length; i++){
       const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
       const done = Math.min(rDone.get(key) || 0, words.length);
@@ -3023,12 +3023,13 @@ function startRecite(silent){
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
       if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
-  };
+  }catch(err){ showHeard("⚠ " + (err && err.message || err)); console.error(err); } };
   r.onerror = e=>{
     if(e.error === "not-allowed" || e.error === "service-not-allowed"){ toast("Microphone blocked · allow it next to the web address"); stopRecite(true); }
     else if(e.error === "language-not-supported"){ if(rLangIdx < AR_LANGS.length-1){ rLangIdx++; } else { toast("Arabic listening is not available on this device"); stopRecite(true); } }
     else if(e.error === "network") reciteStatus("No internet · recite needs internet");
-    else if(e.error === "audio-capture") reciteStatus("Microphone busy · close other apps using it");
+    else if(e.error === "audio-capture") reciteStatus("Microphone busy · close other apps or calls using it");
+    else if(e.error === "aborted" && !rHeardAt) reciteStatus("Listening was stopped · close other tabs using the microphone");
     else if(e.error === "no-speech" && !rHeardAt) reciteStatus("No speech heard · read a little louder or closer");
   };
   r.onend = ()=>{ if(rrec === r) rrec = null; if(reciteOn && isReading()){ clearTimeout(rRestartT); rRestartT = setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 90); } };
@@ -3036,13 +3037,15 @@ function startRecite(silent){
   if(!silent) toast("Start reciting · the ayah you read lights up");
 }
 // nothing understood after a while? try the next kind of Arabic
+// nothing heard for a while: start the listener afresh (it can get stuck), and tell you, but keep the same Arabic
 function reciteLangCheck(){
   if(!reciteOn){ clearInterval(rLangT); return; }
-  const now = performance.now();
-  if(!rHeardAt && now - rStartedAt > 12000 && rLangIdx < AR_LANGS.length - 1){
-    rLangIdx++; rStartedAt = now; reciteStatus("Trying " + AR_LANGS[rLangIdx] + " Arabic…");
+  const now = performance.now(), last = Math.max(rHeardAt, rStartedAt);
+  if(now - last > 10000){
+    rStartedAt = now;
+    reciteStatus(rHeardAt ? "Listening… start reading" : "Not hearing anything · check the microphone, close other tabs or calls using it");
     const r = rrec; rrec = null; if(r){ r.onend = null; try{ r.abort(); }catch{} }
-    setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 350);
+    setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 300);
   }
 }
 function stopRecite(quiet){
