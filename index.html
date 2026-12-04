@@ -2753,11 +2753,21 @@ function reciteAt(idx){
   // finished an ayah: light up the next one straight away, ready for you
   const nx = rWords[idx];
   if(cur && cur.k && nx && nx.k && nx.k !== cur.k && rStreak >= 3) reciteHighlight(nx.k);
-  // finished the last ayah on the page: turn the page after a short breath, unless you carry on reciting something on this page
+  // reading the last ayah on the page and you've got most of the way through it (the phone often misses its last word):
+  // turn the page once you pause, unless you carry on with another ayah on this page
   clearTimeout(rTurnT);
-  if(cur && cur.lastOnPage && page < 604 && rStreak >= 3){
-    const at = performance.now();
-    rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50 && rPos >= rWords.length - 1){ rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80)); } }, 1200);
+  if(cur && cur.k && page < 604){
+    let lastK = null; for(let j = rWords.length - 1; j >= 0; j--){ if(rWords[j].k){ lastK = rWords[j].k; break; } }
+    if(cur.k === lastK){
+      const all = rWords.filter(x=>x.k === lastK).length, upto = rWords.slice(0, idx).filter(x=>x.k === lastK).length;
+      if(upto >= Math.max(1, Math.ceil(all * 0.7)) || cur.lastOnPage){
+        const at = performance.now();
+        rTurnT = setTimeout(()=>{ const now = rWords[rPos-1];
+          if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50 && now && now.k === lastK){
+            rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80));
+          } }, cur.lastOnPage ? 1100 : 1700);
+      }
+    }
   }
 }
 function reciteHear(words){
