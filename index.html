@@ -3012,18 +3012,7 @@ function reciteCommand(g){
   const said = g.kind === "move" ? readMove(g.move) : voiceGo(g);
   toast(said + " · keep reciting");
 }
-function startRecite(silent){
-  if(!SpeechRec){ toast("Recite needs Chrome or Safari"); return; }
-  if(voiceOn && rrec === null && !silent){ pauseVoice(); reciteOn = true; syncRecite(); recitePrepare(); reciteStatus("Starting…"); setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 450); return; }   // let the microphone free up first
-  if(voiceOn) pauseVoice();
-  reciteOn = true; syncRecite(); if(!silent) recitePrepare();
-  if(voiceOn) syncMic("on");          // voice commands keep working: recite hears them
-  if(!GQ) setTimeout(buildGlobal, 30);
-  if(!silent){ rHeardAt = 0; rStartedAt = performance.now(); clearInterval(rLangT); rLangT = setInterval(reciteLangCheck, 5000); }
-  const r = new SpeechRec(); rrec = r; const sid = ++rSession;
-  r.lang = AR_LANGS[rLangIdx]; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-  r.onstart = ()=>{ if(!rHeardAt) reciteStatus("Listening in Arabic… start reading"); };
-  r.onresult = e=>{
+function reciteResult(e, sid){
     for(let i = e.resultIndex; i < e.results.length; i++){
       const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
       const done = Math.min(rDone.get(key) || 0, words.length);
@@ -3050,7 +3039,19 @@ function startRecite(silent){
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
       if(words.length){ showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
-  };
+}
+function startRecite(silent){
+  if(!SpeechRec){ toast("Recite needs Chrome or Safari"); return; }
+  if(voiceOn && rrec === null && !silent){ pauseVoice(); reciteOn = true; syncRecite(); recitePrepare(); reciteStatus("Starting…"); setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 450); return; }   // let the microphone free up first
+  if(voiceOn) pauseVoice();
+  reciteOn = true; syncRecite(); if(!silent) recitePrepare();
+  if(voiceOn) syncMic("on");          // voice commands keep working: recite hears them
+  if(!GQ) setTimeout(buildGlobal, 30);
+  if(!silent){ rHeardAt = 0; rStartedAt = performance.now(); clearInterval(rLangT); rLangT = setInterval(reciteLangCheck, 5000); }
+  const r = new SpeechRec(); rrec = r; const sid = ++rSession;
+  r.lang = AR_LANGS[rLangIdx]; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onstart = ()=>{ if(!rHeardAt) reciteStatus("Listening in Arabic… start reading"); };
+  r.onresult = e=>{ try{ reciteResult(e, sid); }catch(err){ showHeard("⚠ " + (err && err.message || err)); console.error(err); } };
   r.onerror = e=>{
     if(e.error === "not-allowed" || e.error === "service-not-allowed"){ toast("Microphone blocked · allow it next to the web address"); stopRecite(true); }
     else if(e.error === "language-not-supported"){ if(rLangIdx < AR_LANGS.length-1){ rLangIdx++; } else { toast("Arabic listening is not available on this device"); stopRecite(true); } }
