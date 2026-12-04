@@ -2898,6 +2898,64 @@ function reciteWordsFromData(p){
 // which Arabic the phone listens for: if nothing is understood for a while, try the next one
 const AR_LANGS = ["ar-SA","ar-AE","ar-EG","ar"]; let rLangIdx = Math.max(0, AR_LANGS.indexOf(store.get("reciteLang","ar-SA"))), rHeardAt = 0, rStartedAt = 0, rLangT = 0;
 function reciteStatus(t){ const h = $("micHeard"); if(!h) return; h.textContent = t; h.classList.add("show"); clearTimeout(heardT); heardT = setTimeout(()=>h.classList.remove("show"), 4000); }
+// ---- commands while reciting: only one microphone can listen at a time, so while recite is on
+// it also understands spoken commands (in Arabic, or English words the phone writes out): "surah 6", "سورة يس", "صفحة 50", "الجزء الثلاثين", "next", "الصفحة التالية" ----
+const AR_UNITS = {واحد:1,احد:1,الاول:1,اول:1,الاولي:1,اثنين:2,اثنان:2,اثنتين:2,ثنين:2,اتنين:2,الثاني:2,ثلاثه:3,ثلاث:3,تلاته:3,تلات:3,الثالث:3,اربعه:4,اربع:4,الرابع:4,خمسه:5,خمس:5,الخامس:5,
+  سته:6,ست:6,السادس:6,سبعه:7,سبع:7,السابع:7,ثمانيه:8,ثمان:8,تمانيه:8,تمان:8,الثامن:8,تسعه:9,تسع:9,التاسع:9,عشره:10,عشر:10,العاشر:10};
+const AR_TENS = {عشرين:20,العشرين:20,ثلاثين:30,الثلاثين:30,تلاتين:30,اربعين:40,خمسين:50,ستين:60,سبعين:70,ثمانين:80,تمانين:80,تسعين:90};
+const AR_HUND = {مايه:100,ميه:100,مئه:100,مائه:100,ميتين:200,مايتين:200,مئتين:200,ثلاثمايه:300,ثلاثميه:300,تلاتميه:300,اربعمايه:400,اربعميه:400,خمسمايه:500,خمسميه:500,ستمايه:600,ستميه:600};
+function arNumber(raw){                       // raw words after the keyword -> a number, or null
+  const first = (raw[0] || "").replace(/[٠-٩]/g, d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+  const dm = first.match(/\d+/); if(dm) return +dm[0];
+  let total = 0, any = false;
+  for(let k = 0; k < Math.min(raw.length, 5); k++){
+    let w = arNorm(raw[k]); if(!w) continue;
+    if(w === "و" && any) continue;
+    let v = AR_UNITS[w] ?? AR_TENS[w] ?? AR_HUND[w];
+    if(v == null && w.startsWith("و") && any){ w = w.slice(1); v = AR_UNITS[w] ?? AR_TENS[w] ?? AR_HUND[w]; }
+    if(v == null){ if((w === "عشر" || w === "عشره") && any){ total += 10; continue; } break; }
+    if(any && v === 10 && total < 10){ total += 10; continue; }        // "خمسة عشر" = 15
+    total += v; any = true;
+  }
+  return any ? total : null;
+}
+let AR_SURAH = null;
+function arSurahName(raw){
+  if(!AR_SURAH){ AR_SURAH = new Map(); SURAHS.forEach(S=>{ const n = arNorm(S.name.replace(/^سُورَةُ\s*/,"")); AR_SURAH.set(n, S.number); AR_SURAH.set(n.replace(/^ال/,""), S.number); }); }
+  const a = arNorm(raw[0] || ""), b = arNorm(raw[1] || "");
+  return AR_SURAH.get(a + b) || AR_SURAH.get(a) || AR_SURAH.get(a.replace(/^ال/,"")) || null;
+}
+function reciteCommands(txt){
+  const out = [];
+  // English words in the text (the phone sometimes writes them in Latin letters)
+  if(/[a-z]/i.test(txt)){
+    const lat = txt.replace(/[^a-zA-Z0-9 ]/g," ");
+    navsIn(lat).forEach(g=>out.push(g));
+    commandsIn(lat).filter(c=>c === "next" || c === "prev").forEach(c=>out.push({kind:"move", move:c}));
+  }
+  const raw = txt.split(/\s+/).filter(Boolean), w = raw.map(arNorm);
+  for(let i = 0; i < w.length; i++){
+    const x = w[i], rest = raw.slice(i+1);
+    if(x === "سوره" || x === "السوره" || x === "سورت"){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
+    else if(x === "صفحه" || x === "الصفحه" || x === "صفحا"){
+      const nx = w[i+1] || "";
+      if(/^(التاليه|التالي|الجايه|الجاي|الجديده|بعدها)$/.test(nx)) out.push({kind:"move", move:"next"});
+      else if(/^(السابقه|السابق|الماضيه|قبلها|اللي)$/.test(nx)) out.push({kind:"move", move:"prev"});
+      else { const n = arNumber(rest); if(n >= 1 && n <= 604) out.push({kind:"p", n}); }
+    }
+    else if(x === "جز" || x === "الجز" || x === "جزو" || x === "الجزو"){ const n = arNumber(rest); if(n >= 1 && n <= 30) out.push({kind:"j", n}); }
+    else if(x === "نكست" || x === "نيكست" || x === "التاليه") out.push({kind:"move", move:"next"});
+    else if(x === "باك" || x === "بااك" || x === "السابقه") out.push({kind:"move", move:"prev"});
+  }
+  return out;
+}
+let rCmdDone = new Map(), rCmdWait = null, rCmdT = 0;
+function reciteCommand(g){
+  rBuf = []; rTracking = false; rPend = null; rCur = ""; rMiss = 0; clearTimeout(rTurnT);
+  document.querySelectorAll("#pageBox .rhl,#pageBox .rword").forEach(e=>e.classList.remove("rhl","rword"));
+  const said = g.kind === "move" ? readMove(g.move) : voiceGo(g);
+  toast(said + " · keep reciting");
+}
 function startRecite(silent){
   if(!SpeechRec){ toast("Recite needs Chrome or Safari"); return; }
   if(voiceOn && rrec === null && !silent){ pauseVoice(); reciteOn = true; syncRecite(); recitePrepare(); reciteStatus("Starting…"); setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 450); return; }   // let the microphone free up first
@@ -2915,6 +2973,16 @@ function startRecite(silent){
       // the newest words; the very last one may still change while you speak, so wait for it unless the sentence is finished
       // act on every word the moment it is heard (live), even before the phone has finished the sentence
       const upto = words.length;
+      // a command said while reciting? do it, and skip those words
+      const cmds = reciteCommands(e.results[i][0].transcript), cdone = rCmdDone.get(key) || 0;
+      if(cmds.length > cdone || (rCmdWait && rCmdWait.key === key)){
+        const c = cmds[cmds.length-1];
+        rDone.set(key, words.length); showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now();
+        // next/back at once; "surah 36" waits a moment in case more of the number is coming ("six... thirty-six")
+        if(c && (c.kind === "move" || e.results[i].isFinal)){ clearTimeout(rCmdT); rCmdWait = null; rCmdDone.set(key, cmds.length); reciteCommand(c); continue; }
+        if(c){ rCmdWait = {key, c}; clearTimeout(rCmdT); rCmdT = setTimeout(()=>{ const w = rCmdWait; rCmdWait = null; if(w && reciteOn){ rCmdDone.set(w.key, (rCmdDone.get(w.key) || 0) + 1); reciteCommand(w.c); } }, 650); }
+        continue;
+      }
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
       if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
