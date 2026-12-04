@@ -2658,7 +2658,7 @@ document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState 
 syncMic();
 
 /* ---------- recite: read aloud in Arabic, the ayah you are reading lights up, the page scrolls and turns with you ---------- */
-let reciteOn = false, rrec = null, rSession = 0, rWords = [], rPos = 0, rPage = 0, rMiss = 0, rDone = new Map(), rTurnT = 0, rRestartT = 0, rCur = "";
+let reciteOn = false, rrec = null, rSession = 0, rWords = [], rPos = 0, rPage = 0, rMiss = 0, rDone = new Map(), rTurnT = 0, rRestartT = 0, rCur = "", rStreak = 0, rFresh = 0, rLastWordAt = 0;
 const arNorm = t => t.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g,"")
   .replace(/[آأإٱٲٳ]/g,"ا").replace(/[ىی]/g,"ي").replace(/ة/g,"ه")
   .replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ء/g,"").replace(/[^ء-ي]/g,"");
@@ -2721,10 +2721,10 @@ function reciteHighlight(k){
     if(se.scrollHeight > innerHeight + 4) window.scrollTo({top: Math.max(0, window.scrollY + top - innerHeight * 0.22), behavior: "smooth"});
   }
 }
-function recitePrepare(){ rWords = reciteWords(page); rPage = page; rPos = 0; rMiss = 0; rCur = ""; rTracking = false; rBuf = []; rPend = null; clearTimeout(rTurnT); }
+function recitePrepare(){ rAtEnd = false; rNextWords = []; rWords = reciteWords(page); rPage = page; rPos = 0; rMiss = 0; rCur = ""; rTracking = false; rBuf = []; rPend = null; clearTimeout(rTurnT); }
 // follow the reader. Until we know where you are, look for the last few words you said anywhere on the page;
 // once found, follow word by word just ahead; if we lose you, search the whole page (and the next page) again.
-let rBuf = [], rTracking = false, rPend = null;
+let rBuf = [], rTracking = false, rPend = null, rAtEnd = false, rNextWords = [];
 function findRun(list, tail, need){
   // where in `list` do the words in `tail` appear, in order, close together? returns the index after the last matched word
   let best = -1, bestScore = need - 1;
@@ -2742,13 +2742,15 @@ function reciteAt(idx){
   // underline the word you are on (bold Madinah script: one glyph per word)
   document.querySelectorAll("#pageBox .rword").forEach(e=>e.classList.remove("rword"));
   if(cur && cur.k && cur.wi != null){ const ws = [...document.querySelectorAll(`#pageBox .qw[data-a="${cur.k}"]:not(.qe)`)]; const el = ws[cur.wi]; if(el) el.classList.add("rword"); }
-  if(cur && (cur.lastOnPage || idx - 1 >= rWords.length - 3) && page < 604){
-    clearTimeout(rTurnT);
-    rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page){ turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); rTracking = true; }, 80)); } }, 900);
-  }
+  // at the end of the page: turn as soon as you start the next page's first words (not on a timer,
+  // so reading the last ayah and then a different ayah on this page keeps this page)
+  rAtEnd = !!(cur && (cur.lastOnPage || idx - 1 >= rWords.length - 3) && page < 604);
+  if(rAtEnd && !rNextWords.length) rNextWords = reciteWordsFromData(page + 1).filter(x=>x.n).slice(0, 4);
 }
 function reciteHear(words){
   if(page !== rPage || !rWords.length) recitePrepare();
+  // a pause before these words: you may be starting any ayah, so forget the old words and listen for a fresh start
+  const now = performance.now(); if(rLastWordAt && now - rLastWordAt > 1100){ rBuf = []; rFresh = 4; rStreak = 0; } rLastWordAt = now;
   let skipNext = false;
   for(const raw of words){
     if(skipNext){ skipNext = false; continue; }
@@ -2759,7 +2761,14 @@ function reciteHear(words){
       continue;
     }
     if(w.length < 2) continue;
-    rBuf.push(w); if(rBuf.length > 8) rBuf.shift();
+    rBuf.push(w); if(rBuf.length > 8) rBuf.shift(); if(rFresh) rFresh--;
+    // finished the page and now saying the next page's first words: turn now
+    if(rAtEnd && rNextWords.length && !turning){
+      let m = 0; for(let k = Math.min(rBuf.length, rNextWords.length); k >= 1; k--){ const t = rBuf.slice(-k); if(t.every((x,q)=>wordLike(x, rNextWords[q].n))){ m = k; break; } }
+      if(m >= 2 || (m === 1 && w.length >= 4 && rNextWords[0].n.length >= 4)){
+        rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); reciteAt(Math.min(rWords.length, (j < 0 ? 0 : j) + m)); }, 80)); return;
+      }
+    }
     if(rTracking && rPend){
       // waiting to confirm a far jump: does this word follow it?
       const base = rPend.at; let ok = -1;
@@ -2768,6 +2777,11 @@ function reciteHear(words){
       if(ok >= 0){ reciteAt(ok + 1); continue; }
     }
     if(rTracking){
+      // somewhere else on the page (or Quran) explains your last words better than where we are: go there
+      { const f = globalFind(rBuf.slice(-6), true) || (rFresh || rStreak < 2 ? globalFind(rBuf.slice(-6)) : null);
+        if(f){ const at = f.page === page ? rWords.findIndex(x=>x.k===f.k && x.wi===f.wi) : -1;
+          const far = f.page !== page ? (f.run >= 4 && f.letters >= 14) || (Math.abs(f.page - page) <= 1 && f.run >= 3 && f.letters >= 10) : at >= 0 && (at < rPos - 2 || at > rPos + 3);
+          if(far && f.run > rStreak && (f.page !== page || f.run >= 3 || rFresh || rStreak === 0)){ rPend = null; rStreak = f.run; if(reciteJump(f)){ if(f.page !== page) return; continue; } } } }
       let hit = -1, span = 1;
       const wi = words.indexOf(raw), nxtRaw = wi >= 0 && wi + 1 < words.length ? arNorm(words[wi+1]) : "";
       // look just ahead first (nearest match wins), a little further if needed
@@ -2783,7 +2797,8 @@ function reciteHear(words){
       if(hit >= 0){
         if(span === -1){ skipNext = true; span = 1; }   // one page word heard as two: the next heard word is already used
         // a jump of more than a few words must be confirmed by the next word heard (common words appear all over a page)
-        if(hit - rPos > 3){ rPend = {at: hit + span}; continue; }
+        if(hit - rPos > 3){ rPend = {at: hit + span}; rStreak = 0; continue; }
+        rStreak = hit - rPos <= 2 && hit >= rPos - 1 ? rStreak + 1 : 1;
         rPend = null; reciteAt(hit + span); continue;
       }
       if(rPend){ // the word after a far jump: accept the jump only if this word follows it
