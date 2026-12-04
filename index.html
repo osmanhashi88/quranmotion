@@ -2784,6 +2784,11 @@ function reciteHear(words){
         if(f){ const at = f.page === page ? rWords.findIndex(x=>x.k===f.k && x.wi===f.wi) : -1;
           const far = f.page !== page ? (f.run >= 4 && f.letters >= 14) || (Math.abs(f.page - page) <= 1 && f.run >= 3 && f.letters >= 10) : at >= 0 && (at < rPos - 2 || at > rPos + 3);
           if(far && f.run > rStreak && (f.page !== page || f.run >= 3 || rFresh || rStreak === 0)){ rPend = null; rStreak = f.run; if(reciteJump(f)){ if(f.page !== page) return; continue; } } } }
+      // not following well right now (or you just paused): are your last words clearly somewhere else on this page, before or after?
+      if(rStreak < 2 && rBuf.length >= 3){
+        const at = findRun(rWords, rBuf.slice(-4), rBuf.length >= 4 ? 3 : 3);
+        if(at > 0 && (at < rPos - 1 || at > rPos + 4)){ rPend = null; rStreak = 2; reciteAt(at); continue; }
+      }
       let hit = -1, span = 1;
       const wi = words.indexOf(raw), nxtRaw = wi >= 0 && wi + 1 < words.length ? arNorm(words[wi+1]) : "";
       // look just ahead first (nearest match wins), a little further if needed
