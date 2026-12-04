@@ -2752,12 +2752,12 @@ function reciteAt(idx){
   if(rAtEnd && !rNextWords.length) rNextWords = reciteWordsFromData(page + 1).filter(x=>x.n).slice(0, 4);
   // finished an ayah: light up the next one straight away, ready for you
   const nx = rWords[idx];
-  if(cur && cur.k && nx && nx.k && nx.k !== cur.k && rStreak >= 3) reciteHighlight(nx.k);
+  if(cur && cur.k && nx && nx.k && nx.k !== cur.k) reciteHighlight(nx.k);
   // finished the last ayah on the page: turn the page after a short breath, unless you carry on reciting something on this page
   clearTimeout(rTurnT);
-  if(cur && cur.lastOnPage && page < 604 && rStreak >= 3){
+  if(cur && cur.lastOnPage && page < 604){
     const at = performance.now();
-    rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50 && rPos >= rWords.length - 1){ rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80)); } }, 1200);
+    rTurnT = setTimeout(()=>{ if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50){ rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80)); } }, 1200);
   }
 }
 function reciteHear(words){
@@ -2961,15 +2961,6 @@ function arSurahName(raw){
   const a = arNorm(raw[0] || ""), b = arNorm(raw[1] || "");
   return AR_SURAH.get(a + b) || AR_SURAH.get(a) || AR_SURAH.get(a.replace(/^ال/,"")) || null;
 }
-// how "surah" comes out when said to an Arabic listener, including with an English accent
-const SURAH_WORDS = new Set(["سوره","السوره","سورت","سورا","صوره","الصوره","صورا","سوري","صوري","سوره","سوراه","صوراه","بسوره"]);
-const isSurahWord = (w, r) => SURAH_WORDS.has(w) || /^(surah?|surat|sora|soura)$/i.test(r || "");
-const isGoWord = (w, r) => /^(كوت|قوت|جوت|غوت|كوتو|قوتو|جوتو|غوتو)$/.test(w) || /^(go|goto|gotta)$/i.test(r || "");
-const isGoPair = (w, r, w2, r2) => isGoWord(w, r) || (/^(كو|قو|جو|غو)$/.test(w) && /^(تو|to)$/i.test(w2 || r2 || ""));
-const isToWord = (w, r) => /^(تو|تو|تي|الي|الى|ل)$/.test(w) || /^(to|too|two)$/i.test(r || "") && false;
-const LAT_NUM = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
-function latinNumber(raw){ let t = 0, any = false; for(const x of raw.slice(0,3)){ const v = LAT_NUM[(x||"").toLowerCase()]; if(v == null){ if(/^\d+$/.test(x||"") && !any) return +x; break; } t += v; any = true; } return any ? t : null; }
-const isCmdKey = w => SURAH_WORDS.has(w) || isGoWord(w, "") || /^(صفحه|الصفحه|صفحا|جز|الجز|جزو|الجزو)$/.test(w);
 function reciteCommands(txt){
   const out = [];
   // English words in the text (the phone sometimes writes them in Latin letters)
@@ -2981,18 +2972,7 @@ function reciteCommands(txt){
   const raw = txt.split(/\s+/).filter(Boolean), w = raw.map(arNorm);
   for(let i = 0; i < w.length; i++){
     const x = w[i], rest = raw.slice(i+1);
-    // "go to ..." (however the Arabic listener writes "go"): whatever follows is a place to go, not recitation
-    if(isGoPair(x, raw[i], w[i+1], raw[i+1])){
-      let j = i + 1; if(j < w.length && isToWord(w[j], raw[j])) j++;
-      let kind = "s";
-      if(j < w.length && isSurahWord(w[j], raw[j])) j++;
-      else if(j < w.length && /^(صفحه|الصفحه|صفحا|بيج|بيدج|page)$/i.test(w[j] || raw[j])){ kind = "p"; j++; }
-      else if(j < w.length && /^(جز|الجز|جزو|الجزو|juz)$/i.test(w[j] || raw[j])){ kind = "j"; j++; }
-      const after = raw.slice(j), n = arNumber(after) ?? latinNumber(after) ?? (kind === "s" ? arSurahName(after) : null);
-      if(n != null && n >= 1 && n <= (kind === "s" ? 114 : kind === "p" ? 604 : 30)){ out.push({kind, n}); i = j; continue; }
-      continue;
-    }
-    if(isSurahWord(x, raw[i])){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
+    if(x === "سوره" || x === "السوره" || x === "سورت" || x === "سورا"){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
     else if(x === "صفحه" || x === "الصفحه" || x === "صفحا"){
       const nx = w[i+1] || "";
       if(/^(التاليه|التالي|الجايه|الجاي|الجديده|بعدها)$/.test(nx)) out.push({kind:"move", move:"next"});
@@ -3005,40 +2985,12 @@ function reciteCommands(txt){
   }
   return out;
 }
-let rCmdDone = new Map(), rCmdWait = null, rCmdT = 0, rKeyTail = null;
+let rCmdDone = new Map(), rCmdWait = null, rCmdT = 0;
 function reciteCommand(g){
   rBuf = []; rTracking = false; rPend = null; rCur = ""; rMiss = 0; clearTimeout(rTurnT);
   document.querySelectorAll("#pageBox .rhl,#pageBox .rword").forEach(e=>e.classList.remove("rhl","rword"));
   const said = g.kind === "move" ? readMove(g.move) : voiceGo(g);
   toast(said + " · keep reciting");
-}
-function reciteResult(e, sid){
-    for(let i = e.resultIndex; i < e.results.length; i++){
-      const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
-      const done = Math.min(rDone.get(key) || 0, words.length);
-      // the newest words; the very last one may still change while you speak, so wait for it unless the sentence is finished
-      // act on every word the moment it is heard (live), even before the phone has finished the sentence
-      const upto = words.length;
-      // a command said while reciting? do it, and skip those words
-      let said = e.results[i][0].transcript;
-      // "surah" ended the last piece and the number came in this one: read them together
-      if(rKeyTail && rKeyTail.key !== key && performance.now() - rKeyTail.at < 3000) said = rKeyTail.w + " " + said;
-      if(e.results[i].isFinal){ const lr = words[words.length-1] || "", lw = arNorm(lr); rKeyTail = isCmdKey(lw) || /^(surah|sura|surat|page|juz)$/i.test(lr) ? {key, w: lr, at: performance.now()} : (rKeyTail && rKeyTail.key === key ? null : rKeyTail); }
-      const cmds = reciteCommands(said), cdone = rCmdDone.get(key) || 0;
-      if(cmds.length > cdone || (rCmdWait && rCmdWait.key === key)){
-        const c = cmds[cmds.length-1];
-        if(c && (c.kind === "move" || e.results[i].isFinal)) rDone.set(key, words.length);
-        showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now();
-        // next/back at once; "surah 36" waits a moment in case more of the number is coming ("six... thirty-six")
-        if(c && (c.kind === "move" || e.results[i].isFinal)){ clearTimeout(rCmdT); rCmdWait = null; rCmdDone.set(key, cmds.length); reciteCommand(c); continue; }
-        // keep waiting only while the command itself is still changing ("six" -> "thirty six"), not while you carry on reciting
-        if(c && !(rCmdWait && rCmdWait.key === key && JSON.stringify(rCmdWait.c) === JSON.stringify(c))){ rCmdWait = {key, c}; clearTimeout(rCmdT); rCmdT = setTimeout(()=>{ const w = rCmdWait; rCmdWait = null; if(w && reciteOn){ rCmdDone.set(w.key, (rCmdDone.get(w.key) || 0) + 1); reciteCommand(w.c); } }, 650); }
-        if(!c){ rCmdWait = null; clearTimeout(rCmdT); }
-        rDone.set(key, done);                          // keep following your recitation meanwhile
-      }
-      if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
-      if(words.length){ showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
-    }
 }
 function startRecite(silent){
   if(!SpeechRec){ toast("Recite needs Chrome or Safari"); return; }
@@ -3051,7 +3003,27 @@ function startRecite(silent){
   const r = new SpeechRec(); rrec = r; const sid = ++rSession;
   r.lang = AR_LANGS[rLangIdx]; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   r.onstart = ()=>{ if(!rHeardAt) reciteStatus("Listening in Arabic… start reading"); };
-  r.onresult = e=>{ try{ reciteResult(e, sid); }catch(err){ showHeard("⚠ " + (err && err.message || err)); console.error(err); } };
+  r.onresult = e=>{
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const key = sid + ":" + i, words = e.results[i][0].transcript.trim().split(/\s+/).filter(Boolean);
+      const done = Math.min(rDone.get(key) || 0, words.length);
+      // the newest words; the very last one may still change while you speak, so wait for it unless the sentence is finished
+      // act on every word the moment it is heard (live), even before the phone has finished the sentence
+      const upto = words.length;
+      // a command said while reciting? do it, and skip those words
+      const cmds = reciteCommands(e.results[i][0].transcript), cdone = rCmdDone.get(key) || 0;
+      if(cmds.length > cdone || (rCmdWait && rCmdWait.key === key)){
+        const c = cmds[cmds.length-1];
+        rDone.set(key, words.length); showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now();
+        // next/back at once; "surah 36" waits a moment in case more of the number is coming ("six... thirty-six")
+        if(c && (c.kind === "move" || e.results[i].isFinal)){ clearTimeout(rCmdT); rCmdWait = null; rCmdDone.set(key, cmds.length); reciteCommand(c); continue; }
+        if(c){ rCmdWait = {key, c}; clearTimeout(rCmdT); rCmdT = setTimeout(()=>{ const w = rCmdWait; rCmdWait = null; if(w && reciteOn){ rCmdDone.set(w.key, (rCmdDone.get(w.key) || 0) + 1); reciteCommand(w.c); } }, 650); }
+        continue;
+      }
+      if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
+      if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
+    }
+  };
   r.onerror = e=>{
     if(e.error === "not-allowed" || e.error === "service-not-allowed"){ toast("Microphone blocked · allow it next to the web address"); stopRecite(true); }
     else if(e.error === "language-not-supported"){ if(rLangIdx < AR_LANGS.length-1){ rLangIdx++; } else { toast("Arabic listening is not available on this device"); stopRecite(true); } }
