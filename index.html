@@ -161,6 +161,17 @@ body.hide-tr .tr{display:none}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--card);border-radius:20px 20px 0 0;
   padding-top:10px;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto}
+#reader .phead [role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent;pointer-events:auto}
+#reader .phead [role=button]:active{filter:brightness(.92)}
+#goSheet .seg{margin-bottom:10px}
+#goFind{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:inherit;font-size:16px;margin-bottom:10px}
+.golist{max-height:56vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.golist button{display:flex;align-items:center;gap:12px;padding:10px 8px;border-radius:10px;text-align:left;width:100%;color:inherit}
+.golist button.cur{background:var(--chip);font-weight:700}
+.golist .gn{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--chip);font-size:13px;font-weight:600}
+.golist .gt{flex:1;display:flex;flex-direction:column}
+.golist .gt small{color:var(--muted);font-size:12px}
+.golist .ga{font-family:var(--ar);font-size:20px;direction:rtl}
 .grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
 .sheet h2{font-size:17px;margin:0 0 12px}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
@@ -857,6 +868,14 @@ body:not(.full) #reader main{padding-bottom:calc(64px + env(safe-area-inset-bott
 <div id="eyeDot" hidden></div>
 <div id="eyeCal" hidden><div class="ecdot ectop"></div><div class="ecdot ecbot"></div><p id="eyeCalText"></p><button id="eyeCalCancel" class="ctl">Cancel</button></div>
 <button id="micFloat" aria-label="Turn on voice commands" title="Voice commands" data-state="off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+<div class="sheet" id="goSheet" hidden role="dialog" aria-label="Go to surah or juz">
+  <div class="wrap gut">
+    <div class="grab"></div>
+    <div class="seg" id="goSeg"><button data-g="surah" aria-pressed="true">Surah</button><button data-g="juz" aria-pressed="false">Juz</button></div>
+    <input id="goFind" type="search" placeholder="Search surah name or number" autocomplete="off">
+    <div id="goList" class="golist"></div>
+  </div>
+</div>
 <div class="sheet" id="camHelp" hidden role="dialog" aria-label="Gestures help">
   <div class="wrap gut">
     <div class="grab"></div>
@@ -997,7 +1016,7 @@ applyTheme(); syncSwipe();
 let hintShown = store.get("tapHint", false);
 let lastTap=0, tapTimer=0, menuTimer=0;
 $("pageBox").addEventListener("click", e=>{
-  if(e.target.closest("button,a,select")) return;
+  if(e.target.closest("button,a,select,.phead [role=button]")) return;
   if(performance.now() - justDragged < 350) return;
   if(window.getSelection && String(window.getSelection()).length) return;
   const now = performance.now();
@@ -1014,8 +1033,46 @@ $("pageBox").addEventListener("click", e=>{
     if(view==="mushaf" && !document.body.classList.contains("immersive")) menuTimer = setTimeout(()=>{ if(isReading() && view==="mushaf" && $("sheet").hidden && $("hfSheet").hidden) document.body.classList.add("immersive"); }, 5000);
   }, 300);
 });
+// tap the surah or juz name at the top of the page to jump
+let goKind = "surah", goS = 1, goJ = 1;
+function openGo(kind, sNo, jNo){
+  goKind = kind; goS = sNo; goJ = jNo; $("goFind").value = ""; fillGo();
+  $("scrim").hidden = false; $("goSheet").hidden = false;
+  const c = $("goList").querySelector(".cur"); if(c) c.scrollIntoView({block:"center"});
+}
+function fillGo(){
+  const list = $("goList"), q = $("goFind").value.trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g,"");
+  $("goSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.g === goKind));
+  $("goFind").hidden = goKind !== "surah";
+  list.innerHTML = "";
+  if(goKind === "surah"){
+    SURAHS.forEach(S=>{
+      // loose match, so "yasin", "yaseen" and "ya sin" all find Ya-Seen; a number finds that surah
+      const loose = t => t.toLowerCase().replace(/^al/,"").replace(/[^a-z\u0600-\u06ff]/g,"").replace(/[aeiouyw]/g,"").replace(/(.)\1+/g,"$1");
+      if(q){
+        if(/^\d+$/.test(q)){ if(String(S.number) !== q) return; }
+        else{ const lq = loose(q), names = [S.englishName, S.englishName.replace(/^Al-/,""), S.englishNameTranslation, S.name]; if(!names.some(n=>loose(n).includes(lq) || n.toLowerCase().includes(q))) return; }
+      }
+      const b = el("button", S.number === goS ? "cur" : "");
+      const t = el("span","gt", S.englishName); t.append(el("small","", S.englishNameTranslation+" · "+S.numberOfAyahs+" ayahs"));
+      b.append(el("span","gn", String(S.number)), t, el("span","ga", S.name.replace(/^سُورَةُ\s*/,"")));
+      b.onclick = ()=>{ closeSheet(); openAyah(S.number, 1); };
+      list.append(b);
+    });
+  }else{
+    JUZ_REFS.forEach((r,i)=>{
+      const S = SURAHS[r.surah-1], b = el("button", i+1 === goJ ? "cur" : "");
+      const t = el("span","gt", "Juz "+(i+1)); t.append(el("small","", "Starts at "+S.englishName+" "+r.surah+":"+r.ayah));
+      b.append(el("span","gn", String(i+1)), t);
+      b.onclick = ()=>{ closeSheet(); openAyah(r.surah, r.ayah); };
+      list.append(b);
+    });
+  }
+}
+$("goSeg").onclick = e=>{ const g = e.target.dataset.g; if(!g) return; goKind = g; fillGo(); const c = $("goList").querySelector(".cur"); if(c) c.scrollIntoView({block:"center"}); };
+$("goFind").oninput = fillGo;
 const openSheet = ()=>{ $("scrim").hidden=false; $("sheet").hidden=false; };
-const closeSheet = ()=>{ $("scrim").hidden=true; $("sheet").hidden=true; $("camHelp").hidden=true; $("hfSheet").hidden=true; const i=$("iosHelp"); if(i) i.hidden=true; };
+const closeSheet = ()=>{ $("scrim").hidden=true; $("sheet").hidden=true; $("goSheet").hidden=true; $("camHelp").hidden=true; $("hfSheet").hidden=true; const i=$("iosHelp"); if(i) i.hidden=true; };
 $("homeSettings").onclick = $("readSettings").onclick = openSheet;
 $("scrim").onclick = $("closeSheet").onclick = closeSheet;
 $("camHelpOk").onclick = ()=>{ $("camHelp").hidden=true; $("scrim").hidden=true; };
@@ -1738,8 +1795,11 @@ async function render(p, {keep=false, bottom=false}={}){
     syncReaderJump(pa ? pa[1] : first.surah.number, pa ? pa[2] : first.numberInSurah, first.juz);
     $("rEn").textContent = `${first.surah.englishName} · Juz ${first.juz}${first.hizbQuarter ? " · Hizb "+Math.ceil(first.hizbQuarter/4) : ""}`;
     const head = el("div","phead");
-    if(view === "mushaf") head.append(el("span","ps","Surah "+first.surah.englishName), el("span","pj","Juz' "+first.juz));
-    else head.append(el("span","pj","Juz "+arNum(first.juz)), el("span","ps","‹ "+first.surah.englishName));
+    if(view === "mushaf") head.append(el("span","ps","Surah "+first.surah.englishName+" ▾"), el("span","pj","Juz' "+first.juz+" ▾"));
+    else head.append(el("span","pj","Juz "+arNum(first.juz)+" ▾"), el("span","ps","‹ "+first.surah.englishName+" ▾"));
+    head.querySelector(".ps").onclick = ev=>{ ev.stopPropagation(); openGo("surah", first.surah.number, first.juz); };
+    head.querySelector(".pj").onclick = ev=>{ ev.stopPropagation(); openGo("juz", first.surah.number, first.juz); };
+    head.querySelectorAll("span").forEach(x=>{ x.setAttribute("role","button"); x.tabIndex = 0; });
     box.append(head);
 
     if(view === "mushaf"){
