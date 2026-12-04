@@ -2963,7 +2963,12 @@ function arSurahName(raw){
 }
 // how "surah" comes out when said to an Arabic listener, including with an English accent
 const SURAH_WORDS = new Set(["سوره","السوره","سورت","سورا","صوره","الصوره","صورا","سوري","صوري","سوره","سوراه","صوراه","بسوره"]);
-const isCmdKey = w => SURAH_WORDS.has(w) || /^(صفحه|الصفحه|صفحا|جز|الجز|جزو|الجزو)$/.test(w);
+const isSurahWord = (w, r) => SURAH_WORDS.has(w) || (/^(ال)?[سص]ور/.test(w) && w.length <= 6) || /^(surah?|surat|sora|soura)$/i.test(r || "");
+const isGoWord = (w, r) => /^(كوت|قوت|جوت|غوت|كو|قو|جو|غو|كوتو|قوتو|جوتو|غوتو|كوو|قوو|جوو)$/.test(w) || /^(go|goto|gotta)$/i.test(r || "");
+const isToWord = (w, r) => /^(تو|تو|تي|الي|الى|ل)$/.test(w) || /^(to|too|two)$/i.test(r || "") && false;
+const LAT_NUM = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+function latinNumber(raw){ let t = 0, any = false; for(const x of raw.slice(0,3)){ const v = LAT_NUM[(x||"").toLowerCase()]; if(v == null){ if(/^\d+$/.test(x||"") && !any) return +x; break; } t += v; any = true; } return any ? t : null; }
+const isCmdKey = w => SURAH_WORDS.has(w) || isGoWord(w, "") || /^(صفحه|الصفحه|صفحا|جز|الجز|جزو|الجزو)$/.test(w);
 function reciteCommands(txt){
   const out = [];
   // English words in the text (the phone sometimes writes them in Latin letters)
@@ -2975,7 +2980,18 @@ function reciteCommands(txt){
   const raw = txt.split(/\s+/).filter(Boolean), w = raw.map(arNorm);
   for(let i = 0; i < w.length; i++){
     const x = w[i], rest = raw.slice(i+1);
-    if(SURAH_WORDS.has(x)){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
+    // "go to ..." (however the Arabic listener writes "go"): whatever follows is a place to go, not recitation
+    if(isGoWord(x, raw[i])){
+      let j = i + 1; if(j < w.length && isToWord(w[j], raw[j])) j++;
+      let kind = "s";
+      if(j < w.length && isSurahWord(w[j], raw[j])) j++;
+      else if(j < w.length && /^(صفحه|الصفحه|صفحا|بيج|بيدج|page)$/i.test(w[j] || raw[j])){ kind = "p"; j++; }
+      else if(j < w.length && /^(جز|الجز|جزو|الجزو|juz)$/i.test(w[j] || raw[j])){ kind = "j"; j++; }
+      const after = raw.slice(j), n = arNumber(after) ?? latinNumber(after) ?? (kind === "s" ? arSurahName(after) : null);
+      if(n != null && n >= 1 && n <= (kind === "s" ? 114 : kind === "p" ? 604 : 30)){ out.push({kind, n}); i = j; continue; }
+      continue;
+    }
+    if(isSurahWord(x, raw[i]) && !(i > 0 && isGoWord(w[i-1], raw[i-1]))){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
     else if(x === "صفحه" || x === "الصفحه" || x === "صفحا"){
       const nx = w[i+1] || "";
       if(/^(التاليه|التالي|الجايه|الجاي|الجديده|بعدها)$/.test(nx)) out.push({kind:"move", move:"next"});
@@ -3021,14 +3037,16 @@ function startRecite(silent){
       const cmds = reciteCommands(said), cdone = rCmdDone.get(key) || 0;
       if(cmds.length > cdone || (rCmdWait && rCmdWait.key === key)){
         const c = cmds[cmds.length-1];
-        rDone.set(key, words.length); showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now();
+        rDone.set(key, words.length); showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now();
         // next/back at once; "surah 36" waits a moment in case more of the number is coming ("six... thirty-six")
         if(c && (c.kind === "move" || e.results[i].isFinal)){ clearTimeout(rCmdT); rCmdWait = null; rCmdDone.set(key, cmds.length); reciteCommand(c); continue; }
+        // keep waiting only while the command itself is still changing ("six" -> "thirty six"), not while you carry on reciting
+        if(c && rCmdWait && rCmdWait.key === key && JSON.stringify(rCmdWait.c) === JSON.stringify(c)) continue;
         if(c){ rCmdWait = {key, c}; clearTimeout(rCmdT); rCmdT = setTimeout(()=>{ const w = rCmdWait; rCmdWait = null; if(w && reciteOn){ rCmdDone.set(w.key, (rCmdDone.get(w.key) || 0) + 1); reciteCommand(w.c); } }, 650); }
         continue;
       }
       if(upto > done){ reciteHear(words.slice(done, upto)); rDone.set(key, upto); }
-      if(words.length){ showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
+      if(words.length){ showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
   };
   r.onerror = e=>{
