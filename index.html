@@ -2961,6 +2961,9 @@ function arSurahName(raw){
   const a = arNorm(raw[0] || ""), b = arNorm(raw[1] || "");
   return AR_SURAH.get(a + b) || AR_SURAH.get(a) || AR_SURAH.get(a.replace(/^ال/,"")) || null;
 }
+// how "surah" comes out when said to an Arabic listener, including with an English accent
+const SURAH_WORDS = new Set(["سوره","السوره","سورت","سورا","صوره","الصوره","صورا","سوري","صوري","سوره","سوراه","صوراه","بسوره"]);
+const isCmdKey = w => SURAH_WORDS.has(w) || /^(صفحه|الصفحه|صفحا|جز|الجز|جزو|الجزو)$/.test(w);
 function reciteCommands(txt){
   const out = [];
   // English words in the text (the phone sometimes writes them in Latin letters)
@@ -2972,7 +2975,7 @@ function reciteCommands(txt){
   const raw = txt.split(/\s+/).filter(Boolean), w = raw.map(arNorm);
   for(let i = 0; i < w.length; i++){
     const x = w[i], rest = raw.slice(i+1);
-    if(x === "سوره" || x === "السوره" || x === "سورت" || x === "سورا"){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
+    if(SURAH_WORDS.has(x)){ const n = arNumber(rest) ?? arSurahName(rest); if(n >= 1 && n <= 114) out.push({kind:"s", n}); }
     else if(x === "صفحه" || x === "الصفحه" || x === "صفحا"){
       const nx = w[i+1] || "";
       if(/^(التاليه|التالي|الجايه|الجاي|الجديده|بعدها)$/.test(nx)) out.push({kind:"move", move:"next"});
@@ -2985,7 +2988,7 @@ function reciteCommands(txt){
   }
   return out;
 }
-let rCmdDone = new Map(), rCmdWait = null, rCmdT = 0;
+let rCmdDone = new Map(), rCmdWait = null, rCmdT = 0, rKeyTail = null;
 function reciteCommand(g){
   rBuf = []; rTracking = false; rPend = null; rCur = ""; rMiss = 0; clearTimeout(rTurnT);
   document.querySelectorAll("#pageBox .rhl,#pageBox .rword").forEach(e=>e.classList.remove("rhl","rword"));
@@ -3011,7 +3014,11 @@ function startRecite(silent){
       // act on every word the moment it is heard (live), even before the phone has finished the sentence
       const upto = words.length;
       // a command said while reciting? do it, and skip those words
-      const cmds = reciteCommands(e.results[i][0].transcript), cdone = rCmdDone.get(key) || 0;
+      let said = e.results[i][0].transcript;
+      // "surah" ended the last piece and the number came in this one: read them together
+      if(rKeyTail && rKeyTail.key !== key && performance.now() - rKeyTail.at < 3000) said = rKeyTail.w + " " + said;
+      if(e.results[i].isFinal){ const lr = words[words.length-1] || "", lw = arNorm(lr); rKeyTail = isCmdKey(lw) || /^(surah|sura|surat|page|juz)$/i.test(lr) ? {key, w: lr, at: performance.now()} : (rKeyTail && rKeyTail.key === key ? null : rKeyTail); }
+      const cmds = reciteCommands(said), cdone = rCmdDone.get(key) || 0;
       if(cmds.length > cdone || (rCmdWait && rCmdWait.key === key)){
         const c = cmds[cmds.length-1];
         rDone.set(key, words.length); showHeard(words.slice(-3).join(" ")); rHeardAt = performance.now();
