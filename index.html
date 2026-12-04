@@ -2761,11 +2761,19 @@ function reciteAt(idx){
     if(cur.k === lastK){
       const all = rWords.filter(x=>x.k === lastK).length, upto = rWords.slice(0, idx).filter(x=>x.k === lastK).length;
       if(upto >= Math.max(1, Math.ceil(all * 0.7)) || cur.lastOnPage){
-        const at = performance.now();
-        rTurnT = setTimeout(()=>{ const now = rWords[rPos-1];
-          if(reciteOn && !turning && rPage === page && rLastWordAt <= at + 50 && now && now.k === lastK){
+        // watch for the pause: still on the last ayah, nothing new matched for a moment and you have gone quiet
+        // (stray words the phone adds when you stop don't count)
+        const hitAt = performance.now(), wait = cur.lastOnPage ? 1000 : 1500;
+        const tick = ()=>{ const now = performance.now(), here = rWords[rPos-1];
+          if(!reciteOn || rPage !== page || !here || here.k !== lastK) return;
+          if(turning){ rTurnT = setTimeout(tick, 300); return; }
+          if(now - hitAt >= wait && now - rLastWordAt >= 700){
             rAtEnd = false; rBuf = []; turn(true).then(()=>setTimeout(()=>{ recitePrepare(); window.scrollTo(0,0); const j = rWords.findIndex(x=>x.n); if(j >= 0){ rTracking = true; rPos = j; const f = rWords[j]; if(f.k) reciteHighlight(f.k); } }, 80));
-          } }, cur.lastOnPage ? 1100 : 1700);
+            return;
+          }
+          rTurnT = setTimeout(tick, 250);
+        };
+        rTurnT = setTimeout(tick, 400);
       }
     }
   }
