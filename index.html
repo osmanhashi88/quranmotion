@@ -2662,6 +2662,7 @@ document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState 
 syncMic();
 
 /* ---------- recite: read aloud in Arabic, the ayah you are reading lights up, the page scrolls and turns with you ---------- */
+let rStartWord = false;
 let reciteOn = false, rrec = null, rSession = 0, rWords = [], rPos = 0, rPage = 0, rMiss = 0, rDone = new Map(), rTurnT = 0, rRestartT = 0, rCur = "", rStreak = 0, rFresh = 0, rLastWordAt = 0;
 const arNorm = t => t.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g,"")
   .replace(/[آأإٱٲٳ]/g,"ا").replace(/[ىی]/g,"ي").replace(/ة/g,"ه")
@@ -2781,7 +2782,7 @@ function reciteAt(idx){
 function reciteHear(words){
   if(page !== rPage || !rWords.length) recitePrepare();
   // a pause before these words: you may be starting any ayah, so forget the old words and listen for a fresh start
-  const now = performance.now(); if(rLastWordAt && now - rLastWordAt > 1100){ rBuf = []; rFresh = 4; rStreak = 0; } rLastWordAt = now;
+  const now = performance.now(); if(!rLastWordAt || now - rLastWordAt > 1100){ rBuf = []; rFresh = 4; rStreak = 0; rStartWord = true; } rLastWordAt = now;
   let skipNext = false;
   for(const raw of words){
     if(skipNext){ skipNext = false; continue; }
@@ -2793,6 +2794,15 @@ function reciteHear(words){
     }
     if(w.length < 2) continue;
     rBuf.push(w); if(rBuf.length > 8) rBuf.shift(); if(rFresh) rFresh--;
+    // the first word after a pause: if only one ayah on this page starts with it, light that ayah up straight away
+    // (the next words confirm it or move it)
+    if(rStartWord){
+      rStartWord = false;
+      if(w.length >= 3){
+        const starts = []; rWords.forEach((x,j)=>{ if(x.k && (j === 0 || rWords[j-1].k !== x.k) && wordLike(w, x.n)) starts.push(j); });
+        if(starts.length === 1 && !(rTracking && starts[0] === rPos)){ rPend = null; rStreak = 1; reciteAt(starts[0] + 1); continue; }
+      }
+    }
     // finished the page and now saying the next page's first words: turn now
     if(rAtEnd && rNextWords.length && !turning){
       let m = 0; for(let k = Math.min(rBuf.length, rNextWords.length); k >= 1; k--){ const t = rBuf.slice(-k); if(t.every((x,q)=>wordLike(x, rNextWords[q].n))){ m = k; break; } }
@@ -2833,7 +2843,11 @@ function reciteHear(words){
       if(hit >= 0){
         if(span === -1){ skipNext = true; span = 1; }   // one page word heard as two: the next heard word is already used
         // a jump of more than a few words must be confirmed by the next word heard (common words appear all over a page)
-        if(hit - rPos > 3){ rPend = {at: hit + span}; rStreak = 0; continue; }
+        if(hit - rPos > 3){
+          const uniq = w.length >= 5 && rWords.filter((x,j)=>j >= rPos && x.n.length >= 4 && wordLike(w, x.n)).length === 1;
+          if(!uniq){ rPend = {at: hit + span}; rStreak = 0; continue; }
+          rStreak = 1;
+        }
         rStreak = hit - rPos <= 2 && hit >= rPos - 1 ? rStreak + 1 : 1;
         rPend = null; reciteAt(hit + span); continue;
       }
@@ -2848,9 +2862,9 @@ function reciteHear(words){
       else continue;
     }
     // not tracking: find the last few words anywhere on this page (2 of the last 3 to start, 3 of 4 once lost)
-    const tail = rBuf.slice(rCur ? -4 : -3), need = rCur ? 3 : 2;
+    const tail = rBuf.slice(-3), need = 2;
     // a single long word that appears only once on the page is enough to start
-    if(!rCur && w.length >= 5){ const hits = []; rWords.forEach((x,j)=>{ if(x.n.length >= 5 && wordLike(w, x.n)) hits.push(j); }); if(hits.length === 1){ reciteAt(hits[0] + 1); continue; } }
+    if(w.length >= (rCur ? 5 : 4)){ const hits = []; rWords.forEach((x,j)=>{ if(x.n.length >= 4 && wordLike(w, x.n)) hits.push(j); }); if(hits.length === 1){ reciteAt(hits[0] + 1); continue; } }
     { const f = globalFind(rBuf.slice(-6)); if(f && (f.page === page || (f.run >= 3 && f.letters >= 12))){ if(reciteJump(f)){ if(f.page !== page) return; continue; } } }
     if(tail.length < need) continue;
     const at = findRun(rWords, tail, need);
