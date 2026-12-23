@@ -2500,7 +2500,45 @@ function handStep(res, now, dt){
 }
 
 /* ---------- voice commands: "next page", "back page", "scroll up", "scroll down" ---------- */
-const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+// ---- inside the Android / iPhone app: use the phone's own speech recognition (the browser one does not work in apps) ----
+const NATIVE_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+function nativeSpeech(){
+  const C = window.Capacitor;
+  return (C.Plugins && C.Plugins.SpeechRecognition) || (C.registerPlugin && C.registerPlugin("SpeechRecognition"));
+}
+// behaves like the browser's SpeechRecognition, so Voice and Recite work unchanged
+class NativeSpeechRec {
+  constructor(){ this.lang = "ar-SA"; this.continuous = true; this.interimResults = true; this.maxAlternatives = 1; this._on = false; this._h = []; this._last = ""; }
+  async start(){
+    if(this._on) return; this._on = true; this._last = "";
+    const P = nativeSpeech();
+    try{
+      let st = await P.checkPermissions();
+      if(st.speechRecognition !== "granted") st = await P.requestPermissions();
+      if(st.speechRecognition !== "granted"){ this._err("not-allowed"); this._finish(); return; }
+    }catch{}
+    try{
+      this._h.push(await P.addListener("partialResults", d=>{ const t = (d && d.matches && d.matches[0]) || ""; if(t && this._on){ this._last = t; this._emit(t, false); } }));
+      this._h.push(await P.addListener("listeningState", d=>{ if(d && d.status === "stopped") this._finish(); }));
+    }catch{}
+    if(this.onstart) this.onstart();
+    try{
+      const r = await P.start({language: this.lang, partialResults: true, popup: false, maxResults: 1});
+      if(r && r.matches && r.matches[0]) this._last = r.matches[0];
+    }catch(e){ const m = String(e && e.message || e); this._err(/permission/i.test(m) ? "not-allowed" : /language/i.test(m) ? "language-not-supported" : "no-speech"); this._finish(); }
+  }
+  _emit(t, fin){ const res = [Object.assign([{transcript: t, confidence: 1}], {isFinal: fin})]; if(this.onresult) this.onresult({resultIndex: 0, results: res}); }
+  _finish(){
+    if(!this._on) return; this._on = false;
+    if(this._last) this._emit(this._last, true);
+    this._h.forEach(h=>{ try{ h.remove(); }catch{} }); this._h = [];
+    if(this.onend) this.onend();
+  }
+  stop(){ try{ nativeSpeech().stop().catch(()=>{}); }catch{} this._finish(); }
+  abort(){ this.stop(); }
+  _err(code){ if(this.onerror) this.onerror({error: code}); }
+}
+const SpeechRec = NATIVE_APP ? NativeSpeechRec : (window.SpeechRecognition || window.webkitSpeechRecognition);
 let voiceOn = store.get("voiceOn", false), rec = null, recSession = 0, voiceLastAct = 0, voiceDone = new Map(), voiceRetry = 0, voiceRestartT = 0, voiceLastFinal = "", voiceLastFinalAt = 0;
 const VOICE_CMDS = [
   [/\b(scroll|scrolls|scrolled|scrolling|school|skull|scrawl|scroll|roll|rolling|squirrel|go|move|page)\s?(down|done|dawn|town|don)\b|\b(down|dawn|town|done|downs|darn)\b/, "down"],
@@ -3342,10 +3380,10 @@ function drawHand(lm){
 // the install button can be hidden on one device only: tap its ×, or open quranmotion.com/?noinstall
 if(/[?&]noinstall\b/.test(location.search)){ store.set("hideInstall", true); history.replaceState(null, "", location.pathname + location.hash); }
 if(/[?&]showinstall\b/.test(location.search)){ store.set("hideInstall", false); history.replaceState(null, "", location.pathname + location.hash); }
-function showInstall(on){ $("installWrap").hidden = !on || store.get("hideInstall", false); }
+function showInstall(on){ $("installWrap").hidden = !on || NATIVE_APP || store.get("hideInstall", false); }
 $("installX").onclick = ()=>{ store.set("hideInstall", true); showInstall(false); toast("Install button hidden on this device"); };
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
-  navigator.serviceWorker.register("sw.js").then(reg=>{ reg.update().catch(()=>{}); }).catch(()=>{});
+  if(!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) navigator.serviceWorker.register("sw.js").then(reg=>{ reg.update().catch(()=>{}); }).catch(()=>{});
   // when a new version has installed, reload once so the update shows straight away
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", ()=>{ if(reloaded) return; reloaded = true; if(!document.hidden) location.reload(); });

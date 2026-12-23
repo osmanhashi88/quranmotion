@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">QuranMotion</string>
+    <string name="title_activity_main">QuranMotion</string>
+    <string name="package_name">com.quranmotion.app</string>
+    <string name="custom_url_scheme">com.quranmotion.app</string>
+</resources>

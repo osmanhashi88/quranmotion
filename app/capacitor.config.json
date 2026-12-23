@@ -1,0 +1,9 @@
+{
+  "appId": "com.quranmotion.app",
+  "appName": "QuranMotion",
+  "webDir": "www",
+  "backgroundColor": "#0B3A32",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" },
+  "server": { "androidScheme": "https" }
+}
