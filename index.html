@@ -617,7 +617,8 @@ body.full:not(:has(#reader[hidden])) #reciteFloat{display:grid}
 body[data-rt=paper]{--rcol:#0A6B8C}
 body[data-rt=white]{--rcol:#0B6FA8}
 body[data-rt=night]{--rcol:#7FD1F0}
-.rhl{background:color-mix(in srgb,var(--rcol,#0A6B8C) 10%,transparent);color:var(--rcol,#0A6B8C)!important}
+.rhl{background:color-mix(in srgb,var(--rcol,#0A6B8C) 20%,transparent);color:var(--rcol,#0A6B8C)!important}
+body[data-rt=night] .rhl{background:color-mix(in srgb,var(--rcol,#7FD1F0) 24%,transparent)}
 .rhl .qe,.qpage .qw.qe.rhl,.rhl.mark{color:var(--rcol,#0A6B8C)!important}
 #reader .ayah.rhl .ar,#reader .ayah.rhl .tr{color:var(--rcol,#0A6B8C)!important}
 .qpage .qw.rhl{border-radius:0}
@@ -668,7 +669,7 @@ body.immersive:not(.full) #micHeard{bottom:calc(8px + env(safe-area-inset-bottom
 #reader .ayah.rhl{border-radius:10px}
 body:not(.full) #reader main{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 @media (orientation:portrait){ body.full:not(:has(#reader[hidden])) #reader{min-height:0!important} }
-.qpage .qw.rword{text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.32em;text-decoration-color:var(--rcol,#0A6B8C)}
+.qpage .qw.rword{background:color-mix(in srgb,var(--rcol,#0A6B8C) 38%,transparent)!important;border-radius:.18em!important;text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.32em;text-decoration-color:var(--rcol,#0A6B8C)}
 </style>
 <!-- Visitor counts by GoatCounter: no cookies, no personal data. Dashboard: https://quranmotion.goatcounter.com -->
 <script data-goatcounter="https://quranmotion.goatcounter.com/count" data-goatcounter-settings='{"allow_local": false}' async src="https://gc.zgo.at/count.js"></script>
