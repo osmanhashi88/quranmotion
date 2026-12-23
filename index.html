@@ -3407,5 +3407,26 @@ renderList(); updateLastRead(); setupJumps();
 
 })();
 </script>
+<!-- Google Analytics: switched off until GA_ID is filled in. It only loads after the visitor taps "OK" on the cookie notice (UK rules). -->
+<div id="gaAsk" hidden style="position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;max-width:520px;margin:0 auto;background:#0B3A32;color:#F3EEDF;border-radius:14px;padding:12px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+  <span style="flex:1;min-width:200px">We use Google Analytics cookies to count visits and improve QuranMotion. No ads.</span>
+  <button id="gaNo" style="background:transparent;color:inherit;border:1px solid #E7C277;border-radius:999px;padding:6px 14px;font:inherit">No thanks</button>
+  <button id="gaYes" style="background:#E7C277;color:#0B3A32;border:0;border-radius:999px;padding:6px 16px;font:600 14px system-ui,sans-serif">OK</button>
+</div>
+<script>
+(function(){
+  var GA_ID = "";            // put the Measurement ID here, e.g. "G-ABC123XYZ"
+  if(!GA_ID || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
+  function load(){ var s = document.createElement("script"); s.async = true; s.src = "https://www.googletagmanager.com/gtag/js?id=" + GA_ID; document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || []; window.gtag = function(){ dataLayer.push(arguments); }; gtag("js", new Date()); gtag("config", GA_ID, {anonymize_ip: true});
+    window.addEventListener("hashchange", function(){ if(location.hash === "#read") gtag("event", "page_view", {page_path: "/read", page_title: "Reading the Quran"}); }); }
+  var c = null; try{ c = localStorage.getItem("qh_gaConsent"); }catch(e){}
+  if(c === "yes") return load();
+  if(c === "no") return;
+  var box = document.getElementById("gaAsk"); box.hidden = false;
+  document.getElementById("gaYes").onclick = function(){ try{ localStorage.setItem("qh_gaConsent", "yes"); }catch(e){} box.hidden = true; load(); };
+  document.getElementById("gaNo").onclick = function(){ try{ localStorage.setItem("qh_gaConsent", "no"); }catch(e){} box.hidden = true; };
+})();
+</script>
 </body>
 </html>
