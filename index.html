@@ -513,6 +513,11 @@ body.full #reader .phead span::before{content:"";width:5px;height:5px;background
 body.full .pfoot{min-height:30px;padding:3px 0 2px;gap:10px;margin-top:0}
 body.full .pfoot::before,body.full .pfoot::after{content:"";width:min(22vw,96px);height:1px;background:linear-gradient(90deg,transparent,var(--pframe))}
 body.full .pfoot::after{transform:scaleX(-1)}
+.pfoot .pturn{order:-1;font:600 14px var(--ui);color:var(--pmark,inherit);background:transparent;border:1px solid var(--pframe);border-radius:999px;padding:6px 14px;min-height:34px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pfoot .pturn:last-child{order:5}
+.pfoot .pturn:active{filter:brightness(.92)}
+.pfoot .pturn:disabled{opacity:.35;cursor:default}
+body.full .pfoot::before{order:0} body.full .pfoot .pn{order:1} body.full .pfoot::after{order:2}
 body.full .pfoot .pn{font-family:var(--ui);font-size:12.5px;opacity:1;color:var(--pmark);min-width:40px;height:22px;padding:0 10px;display:grid;place-items:center;
   border:1px solid var(--pframe);border-radius:11px;box-shadow:inset 0 0 0 2px var(--pbg),inset 0 0 0 2.8px var(--psoft);font-variant-numeric:tabular-nums;font-weight:600}
 /* floating buttons: quiet, in the page colours */
@@ -1830,7 +1835,14 @@ async function render(p, {keep=false, bottom=false}={}){
       });
     }
     const pf = el("div","pfoot");
-    if(view === "mushaf") pf.append(el("span","pn",String(p)));
+    if(view === "mushaf"){
+      // tap to turn: next page on the left (as in a printed mushaf), previous on the right
+      const nb = el("button","pturn","‹ Next"), pb = el("button","pturn","Back ›");
+      nb.setAttribute("aria-label","Next page"); pb.setAttribute("aria-label","Previous page");
+      nb.disabled = p >= 604; pb.disabled = p <= 1;
+      nb.onclick = ev=>{ ev.stopPropagation(); next(); }; pb.onclick = ev=>{ ev.stopPropagation(); prev(); };
+      pf.append(nb, el("span","pn",String(p)), pb);
+    }
     else pf.append(el("span","pn",arNum(p)), el("span","hizb",hizbLabel(first.surah.number, first.numberInSurah)));
     box.append(pf);
     if(view === "mushaf") await fitMushaf();
