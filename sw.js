@@ -2,7 +2,7 @@
 // The app itself (with the full Arabic and English Quran inside) is cached on install.
 // Fonts, the hand tracking model and extra translations are cached the first time they load,
 // so after one online visit they work offline too.
-const VERSION = "qh-v85";
+const VERSION = "qh-v86";
 const FONTS = "qh-quran-fonts";   // the Madinah script fonts: kept across updates
 const SHELL = [
   "./",
@@ -22,7 +22,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== FONTS).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== FONTS && !k.startsWith("transformers")).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -31,6 +31,9 @@ self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+
+  // The Quran engine (speech model and its library): it keeps its own saved copy, kept across app updates
+  if (/(^|\.)huggingface\.co$|(^|\.)hf\.co$/.test(url.hostname) || (url.hostname === "cdn.jsdelivr.net" && url.pathname.includes("/@huggingface/"))) return;
 
   // Translations from alquran.cloud: try the network first, fall back to what was saved.
   if (url.hostname === "api.alquran.cloud") {

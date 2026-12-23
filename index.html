@@ -808,6 +808,7 @@ body:not(.full) #reader main{padding-bottom:calc(64px + env(safe-area-inset-bott
       </div>
     </div>
     <label class="switch"><span>Show translations</span><input type="checkbox" id="trTog" checked></label>
+    <label class="switch"><span>Quran engine for Recite <small style="display:block;opacity:.7;font-weight:400">A listener trained on Quran recitation, on your phone. Catches more words. One download of about 40 MB.</small></span><input type="checkbox" id="qeTog"></label>
     <div class="field"><span>Hand gestures</span>
       <div class="help">
         <b>Open hand, top of camera</b>: scroll up<br>
@@ -2743,6 +2744,7 @@ function findRun(list, tail, need){
   return best;
 }
 function reciteAt(idx){
+  rLastHitAt = performance.now();
   rPos = idx; rMiss = 0; rTracking = true;
   const cur = rWords[idx-1]; if(cur && cur.k) reciteHighlight(cur.k);
   // underline the word you are on (bold Madinah script: one glyph per word)
@@ -3073,8 +3075,119 @@ function reciteResult(e, sid){
       if(words.length){ showHeard(words.slice(-6).join(" ")); rHeardAt = performance.now(); store.set("reciteLang", AR_LANGS[rLangIdx]); }
     }
 }
+// ---- Quran engine: a speech model trained only on Quran recitation (Tarteel's Whisper), running on the phone itself ----
+// It listens alongside the phone's own listener and corrects the place when the phone mishears you.
+// Where the phone has no listener of its own, it does the following by itself. Your voice never leaves the device.
+const QE_LIB = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+const QE_MODELS = [["omartariq612/whisper-tiny-ar-quran-onnx", "q8"], ["iqbalaesthetic/Basira", "q8"]];
+const QE_WORKER = `
+import { pipeline, env } from "${QE_LIB}";
+env.allowLocalModels = false;
+let asr = null;
+const MODELS = ${JSON.stringify(QE_MODELS)};
+self.onmessage = async (e) => {
+  const m = e.data;
+  if(m.type === "load"){
+    for(const [id, dtype] of MODELS){
+      try{
+        asr = await pipeline("automatic-speech-recognition", id, { dtype, device: "wasm",
+          progress_callback: p => { if(p.status === "progress" && p.total > 1e6) self.postMessage({type:"progress", progress: p.progress, file: p.file}); } });
+        self.postMessage({type:"ready", id}); return;
+      }catch(err){ self.postMessage({type:"warn", msg: String(err && err.message || err)}); }
+    }
+    self.postMessage({type:"error"});
+  }else if(m.type === "hear" && asr){
+    const t0 = performance.now();
+    try{ const out = await asr(m.audio, { language: "arabic", task: "transcribe" }); self.postMessage({type:"text", text: (out && out.text) || "", ms: performance.now() - t0}); }
+    catch(err){ self.postMessage({type:"text", text: "", err: String(err && err.message || err)}); }
+  }
+};`;
+const qe = { on: store.get("quranEngine", false), worker: null, ready: false, busy: false, failed: false,
+  stream: null, ctx: null, node: null, chunks: [], samples: 0, timer: 0, lastMs: 0, pct: -1 };
+let rLastHitAt = 0;
+function qeLoad(){
+  if(qe.worker || qe.failed) return;
+  try{
+    const url = URL.createObjectURL(new Blob([QE_WORKER], {type: "text/javascript"}));
+    qe.worker = new Worker(url, {type: "module"});
+  }catch(err){ qe.failed = true; return; }
+  qe.worker.onmessage = e=>{
+    const m = e.data;
+    if(m.type === "progress"){ const p = Math.round(m.progress || 0); if(p !== qe.pct && reciteOn){ qe.pct = p; reciteStatus("Getting the Quran engine ready… " + p + "%"); } }
+    else if(m.type === "ready"){ qe.ready = true; if(reciteOn) reciteStatus("Quran engine on · start reading"); }
+    else if(m.type === "error"){ qe.failed = true; if(reciteOn) reciteStatus("Quran engine could not load · using the normal listener"); }
+    else if(m.type === "text"){ qe.busy = false; qe.lastMs = m.ms || 0; if(m.text && reciteOn) qeHeard(m.text); }
+  };
+  qe.worker.onerror = ()=>{ qe.failed = true; qe.busy = false; };
+  qe.worker.postMessage({type: "load"});
+}
+async function qeStart(){
+  if(!qe.on || qe.failed) return;
+  qeLoad();
+  if(qe.stream) return;
+  try{
+    qe.stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
+    if(!reciteOn){ qeStop(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try{ qe.ctx = new AC({sampleRate: 16000}); }catch{ qe.ctx = new AC(); }
+    const src = qe.ctx.createMediaStreamSource(qe.stream), node = qe.ctx.createScriptProcessor(4096, 1, 1);
+    const ratio = qe.ctx.sampleRate / 16000;
+    node.onaudioprocess = ev=>{
+      const inp = ev.inputBuffer.getChannelData(0);
+      let out = inp;
+      if(ratio !== 1){ const n = Math.floor(inp.length / ratio); out = new Float32Array(n); for(let i = 0; i < n; i++) out[i] = inp[Math.floor(i * ratio)]; }
+      else out = new Float32Array(inp);
+      qe.chunks.push(out); qe.samples += out.length;
+      while(qe.samples - qe.chunks[0].length > 16000 * 5){ qe.samples -= qe.chunks.shift().length; }   // keep the last 5 seconds
+    };
+    src.connect(node); node.connect(qe.ctx.destination); qe.node = node;
+    clearInterval(qe.timer); qe.timer = setInterval(qeTick, 1100);
+  }catch(err){ qeStop(); if(reciteOn) reciteStatus("Quran engine could not use the microphone · using the normal listener"); }
+}
+function qeStop(){
+  clearInterval(qe.timer); qe.timer = 0;
+  try{ qe.node && qe.node.disconnect(); }catch{} qe.node = null;
+  try{ qe.ctx && qe.ctx.close(); }catch{} qe.ctx = null;
+  if(qe.stream){ qe.stream.getTracks().forEach(t=>t.stop()); qe.stream = null; }
+  qe.chunks = []; qe.samples = 0; qe.busy = false;
+}
+// every second or so: send the last ~4 seconds of your voice to the engine (if it is free and you are not silent)
+function qeTick(){
+  if(!reciteOn || !qe.ready || qe.busy || qe.samples < 16000 * 1.5) return;
+  const want = Math.min(qe.samples, 16000 * 4), audio = new Float32Array(want);
+  let pos = want;
+  for(let c = qe.chunks.length - 1; c >= 0 && pos > 0; c--){ const ch = qe.chunks[c], take = Math.min(ch.length, pos); audio.set(ch.subarray(ch.length - take), pos - take); pos -= take; }
+  let e = 0; for(let i = audio.length - 16000; i < audio.length; i++) e += audio[i] * audio[i];
+  if(Math.sqrt(e / 16000) < 0.008) return;                    // quiet for the last second: nothing new to hear
+  qe.busy = true; qe.worker.postMessage({type: "hear", audio}, [audio.buffer]);
+}
+// what the engine heard: find where those words are and put the highlight there if the phone's listener has it wrong
+function qeHeard(text){
+  if(page !== rPage || !rWords.length) recitePrepare();
+  const words = text.replace(/[^\u0600-\u06FF\s]/g, " ").split(/\s+/).map(arNorm).filter(w=>w.length >= 2);
+  if(words.length < 2) return;
+  const tail = words.slice(-5), at = findRun(rWords, tail, Math.min(3, tail.length));
+  const now = performance.now(), quietPhone = now - rLastHitAt > 900;
+  if(at > 0){
+    rLastWordAt = now;
+    if(!rTracking || (Math.abs(at - rPos) > 2 && quietPhone) || (at - rPos > 0 && at - rPos <= 4 && quietPhone)){
+      rPend = null; rStreak = Math.max(rStreak, 2); reciteAt(at);
+    }
+    return;
+  }
+  // not on this page: another place in the Quran? (needs 4 words in a row, so it is sure)
+  const f = globalFind(tail, true);
+  if(f && f.run >= 4 && f.page !== page && quietPhone){ rLastWordAt = now; reciteJump(f); }
+}
+$("qeTog").checked = qe.on;
+$("qeTog").onchange = e=>{ qe.on = e.target.checked; store.set("quranEngine", qe.on); if(qe.on){ qe.failed = false; qeLoad(); if(reciteOn) qeStart(); toast("Quran engine on · it downloads once, then works offline"); } else { qeStop(); toast("Quran engine off"); } };
 function startRecite(silent){
-  if(!SpeechRec){ toast("Recite needs Chrome or Safari"); return; }
+  if(!SpeechRec){
+    // no listener on this phone: the Quran engine can follow you by itself
+    if(!qe.on){ toast("Recite needs Chrome or Safari · or turn on the Quran engine in settings"); return; }
+    reciteOn = true; syncRecite(); recitePrepare(); if(!GQ) setTimeout(buildGlobal, 30);
+    reciteStatus(qe.ready ? "Quran engine on · start reading" : "Getting the Quran engine ready…"); qeStart(); return;
+  }
   if(voiceOn && rrec === null && !silent){ pauseVoice(); reciteOn = true; syncRecite(); recitePrepare(); reciteStatus("Starting…"); setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 450); return; }   // let the microphone free up first
   if(voiceOn) pauseVoice();
   reciteOn = true; syncRecite(); if(!silent) recitePrepare();
@@ -3096,6 +3209,7 @@ function startRecite(silent){
   r.onend = ()=>{ if(rrec === r) rrec = null; if(reciteOn && isReading()){ clearTimeout(rRestartT); rRestartT = setTimeout(()=>{ if(reciteOn && !rrec) startRecite(true); }, 90); } };
   try{ r.start(); }catch{}
   if(!silent) toast("Start reciting · the ayah you read lights up");
+  if(!silent) qeStart();
 }
 // nothing understood after a while? try the next kind of Arabic
 // nothing heard for a while: start the listener afresh (it can get stuck), and tell you, but keep the same Arabic
@@ -3110,7 +3224,7 @@ function reciteLangCheck(){
   }
 }
 function stopRecite(quiet){
-  reciteOn = false; clearTimeout(rTurnT); clearTimeout(rRestartT); clearInterval(rLangT);
+  reciteOn = false; clearTimeout(rTurnT); clearTimeout(rRestartT); clearInterval(rLangT); qeStop();
   const r = rrec; rrec = null; if(r){ r.onend = null; try{ r.abort(); }catch{} }
   rCur = ""; document.querySelectorAll("#pageBox .rhl,#pageBox .rword").forEach(e=>e.classList.remove("rhl","rword"));
   syncRecite(); if(!quiet) toast("Recite off");
