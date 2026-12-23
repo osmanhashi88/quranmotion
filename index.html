@@ -946,6 +946,7 @@ const LANG = Object.fromEntries(EDITIONS.map(([id,l,n])=>[id,`${l} · ${n}`]));
 const RTL = /^(ur|ar|fa|ps|dv|ku|ug|sd)\./;
 let tr1 = store.get("tr1","en.sahih"), tr2 = store.get("tr2",""), view = store.get("view2","mushaf");
 let arSize = store.get("arSize", 30), page = store.get("page", 1);
+const textSize = ()=>store.get("arSize", 30);       // the text size for the translation view (the page view always opens fitted)
 
 function fillSelect(sel, value, none){
   sel.innerHTML = "";
@@ -969,8 +970,9 @@ function zoomTo(sz, save=true){
   arSize = sz; applySize(); if(isReading() && view==="mushaf") fitMushaf();
   document.querySelectorAll(".mscroll").forEach(sc=>{ sc.style.touchAction = arSize/30 > 1.01 ? "pan-x pan-y" : "pan-y"; });
   window.scrollTo(0, ratio * document.body.scrollHeight - innerHeight/2);
-  if(save) store.set("arSize", arSize);
+  if(save && view !== "mushaf") store.set("arSize", arSize);
 }
+if(view === "mushaf") arSize = 30;
 let rtheme = store.get("rtheme2","white");
 let swipeDir = store.get("swipeDir","right");
 const applyTheme = ()=>{
@@ -996,6 +998,7 @@ const setView = e=>{ const v=e.target.dataset.v; if(!v || v===view) return; view
 function setViewTo(v){
   if(v === view) return;
   view = v; store.set("view2", v); syncSeg();
+  arSize = v === "mushaf" ? 30 : textSize(); applySize();
   document.body.classList.toggle("immersive", v === "mushaf" && isReading());
   if(isReading()) render(page, {keep:true});
 }
@@ -2036,7 +2039,7 @@ document.addEventListener("touchmove", e=>{
   }
 }, {passive:false});
 document.addEventListener("touchend", e=>{
-  if(pinch){ if(e.touches.length<2){ store.set("arSize",arSize); pinch=null; g=null; justDragged=performance.now(); } return; }
+  if(pinch){ if(e.touches.length<2){ if(view !== "mushaf") store.set("arSize",arSize); pinch=null; g=null; justDragged=performance.now(); } return; }
   if(!g) return;
   const t=e.changedTouches[0], dx=t.clientX-g.x, dy=t.clientY-g.y, dt=performance.now()-g.t;
   const w = (bookEl()||document.body).offsetWidth;
