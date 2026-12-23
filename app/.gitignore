@@ -6,3 +6,4 @@ android/.gradle/
 ios/App/Pods/
 *.keystore
 *.jks
+ios/App/CapApp-SPM/symlinks/
