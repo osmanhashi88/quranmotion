@@ -8,7 +8,7 @@
 - **Store text, graphics and answers** are below and in this pack.
 
 ## Step 1 (you): Google Play account
-1. Make the QuranMotion Gmail account.
+1. QuranMotion Gmail account: **myquranmotion@gmail.com** (done).
 2. Go to play.google.com/console, sign in with it, pay the one-time $25.
 3. Choose **Personal** (quick) or **Organisation** (needs a D-U-N-S number).
    A personal account must run a closed test with **12 testers for 14 days** before going public.
@@ -49,7 +49,7 @@ The camera and microphone are only used on your phone while you use those featur
 
 **Category:** Books & Reference · **Tags:** Quran, Islam, Mushaf, Reading
 **Website:** https://quranmotion.com · **Privacy policy:** https://quranmotion.com/privacy.html
-**Contact email:** your QuranMotion Gmail
+**Contact email:** myquranmotion@gmail.com
 
 ## Play Console questions (answers)
 - **Ads:** No ads.
